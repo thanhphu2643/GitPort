@@ -1,10 +1,11 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview"
 import { useEffect, useState } from "react"
+import { hasCommandKey } from "./util"
 
 const KEY = "zoom"
 const STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 
-/** The zoom level a key press leads to: ⌘+ (or ⌘=), ⌘− and ⌘0. */
+/** The zoom level a key press leads to: ⌘ or Ctrl with + (or =), − and 0. */
 export function nextZoom(zoom: number, key: string): number | undefined {
   if (key === "+" || key === "=") return STEPS.find(s => s > zoom + 0.001) ?? zoom
   if (key === "-" || key === "_") return [...STEPS].reverse().find(s => s < zoom - 0.001) ?? zoom
@@ -26,7 +27,7 @@ export function useZoom(): string | undefined {
     let timer = 0
     if (zoom !== 1) apply(zoom)
     const onKey = (e: KeyboardEvent) => {
-      const next = e.metaKey && !e.ctrlKey && !e.altKey ? nextZoom(zoom, e.key) : undefined
+      const next = hasCommandKey(e) ? nextZoom(zoom, e.key) : undefined
       if (next === undefined) return
       e.preventDefault()
       zoom = next

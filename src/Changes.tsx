@@ -3,6 +3,7 @@ import { git, type Repo, type RepoStatus } from "./api"
 import { WorkingDiff } from "./Diff"
 import { FileList } from "./FileList"
 import { useAction } from "./hooks"
+import { hasCommandKey } from "./util"
 
 // Unfinished messages survive switching views and repos.
 const drafts = new Map<string, string>()
@@ -68,7 +69,7 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
             placeholder="Commit message"
             value={message}
             onChange={e => setMessage(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && e.metaKey && void commit()}
+            onKeyDown={e => e.key === "Enter" && hasCommandKey(e) && void commit()}
           />
           <button className="primary" disabled={!message.trim() || !included.length || conflict || action.running} onClick={() => void commit()}>
             {action.running ? "Working…" : `Commit ${included.length} ${included.length === 1 ? "file" : "files"} to ${status.branch ?? "detached HEAD"}`}

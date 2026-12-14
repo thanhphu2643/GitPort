@@ -18,7 +18,7 @@ const LOCAL: &str = "local";
 #[derive(Clone, Serialize, Deserialize)]
 struct Host {
     id: String,
-    /// Empty for this Mac, otherwise what to pass to ssh.
+    /// Empty for this computer, otherwise what to pass to ssh.
     #[serde(default)]
     address: String,
     #[serde(default)]
@@ -47,7 +47,7 @@ struct Link {
 }
 
 struct App {
-    cores: PathBuf,
+    resources: PathBuf,
     config: PathBuf,
     hosts: Mutex<Vec<Host>>,
     links: Mutex<HashMap<String, Link>>,
@@ -146,10 +146,10 @@ fn supervise(app: AppHandle, host: Host, mut interactive: bool) {
         let mut delay = 1;
         loop {
             let result = if host.id == LOCAL {
-                connection::open_local(&state.cores)
+                connection::open_local(&state.resources)
             } else {
                 match Target::parse(&host.address) {
-                    Ok(target) => connection::open_ssh(&state.cores, &target, interactive),
+                    Ok(target) => connection::open_ssh(&state.resources, &target, interactive),
                     Err(message) => Err(connection::ConnectError { message, needs_user: true }),
                 }
             };
@@ -273,14 +273,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let cores = app.path().resource_dir()?.join("resources/core");
-            connection::make_executable(&cores.join("darwin-arm64"));
+            let resources = app.path().resource_dir()?.join("resources");
             let dir = app.path().app_config_dir()?;
             fs::create_dir_all(&dir)?;
             let config = dir.join("hosts.json");
             let hosts = load_hosts(&config);
             app.manage(App {
-                cores,
+                resources,
                 config,
                 hosts: Mutex::new(hosts.clone()),
                 links: Mutex::default(),

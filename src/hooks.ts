@@ -8,9 +8,16 @@ export interface Toast {
   id: number
   text: string
   error: boolean
+  undo?: () => void
 }
 
-export const ToastContext = createContext<(text: string, error?: boolean) => void>(() => {})
+interface Action {
+  name: string
+  run: () => Promise<string>
+  undo?: () => Promise<string>
+}
+
+export const ToastContext = createContext<(text: string, error?: boolean, undo?: () => void) => void>(() => {})
 export const useToast = () => useContext(ToastContext)
 
 /** The list of computers with their repos and connection status, pushed by the backend. */
@@ -69,8 +76,9 @@ export function useAction(repo: Repo) {
   const running = useIsMutating({ mutationKey: key }) > 0
   const { mutate, mutateAsync, variables } = useMutation({
     mutationKey: key,
-    mutationFn: (action: { name: string; run: () => Promise<string> }) => action.run(),
-    onSuccess: (output, { name }) => toast(output ? `${name}\n${output}` : `${name}: done`),
+    mutationFn: (action: Action) => action.run(),
+    onSuccess: (output, { name, undo }) =>
+      toast(output ? `${name}\n${output}` : `${name}: done`, false, undo && (() => mutate({ name: `Undo “${name}”`, run: undo }))),
     onError: (e, { name }) => toast(`${name} failed\n${errorText(e)}`, true),
     onSettled: () => client.invalidateQueries({ queryKey: repoKey(repo) }),
   })

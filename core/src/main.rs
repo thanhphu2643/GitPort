@@ -1,10 +1,11 @@
-//! gitport-core runs next to the repos, on this Mac or on a server, and answers requests.
+//! gitport-core runs next to the repos, on this computer or on a server, and answers requests.
 //!
 //! Protocol: one JSON object per line. `{"id":1,"do":"status","repo":"/path"}` on stdin is
 //! answered by `{"id":1,"ok":…}` or `{"id":1,"err":"…"}` on stdout, in any order. The core
 //! exits when stdin closes, so it never outlives the app or the ssh session.
 
 mod actions;
+mod branches;
 mod diff;
 mod git;
 mod log;
@@ -29,15 +30,21 @@ enum Request {
     FindRepos { root: String },
     Status { repo: String },
     Log { repo: String, limit: u32 },
+    Branches { repo: String },
     CommitFiles { repo: String, commit: String },
     CommitDiff { repo: String, commit: String, file: diff::File },
     WorkingDiff { repo: String, file: diff::File },
     FindFiles { repo: String, text: String, limit: u32 },
     Commit { repo: String, message: String, files: Vec<diff::File> },
     Switch { repo: String, branch: String, create: bool },
+    DeleteBranches { repo: String, branches: Vec<branches::Tip> },
+    RestoreBranches { repo: String, branches: Vec<branches::Tip> },
     Pull { repo: String },
     Push { repo: String },
     Fetch { repo: String },
+    /// These two answer with the path of the new repo.
+    Clone { url: String, folder: String },
+    Create { path: String },
 }
 
 #[derive(Serialize)]
@@ -60,15 +67,20 @@ fn answer(request: Request) -> Answer {
         Request::FindRepos { root } => json(repos::find(&root)?),
         Request::Status { repo } => json(status::load(&repo)?),
         Request::Log { repo, limit } => json(log::load(&repo, limit)?),
+        Request::Branches { repo } => json(branches::load(&repo)?),
         Request::CommitFiles { repo, commit } => json(diff::commit_files(&repo, &commit)?),
         Request::CommitDiff { repo, commit, file } => json(diff::commit_diff(&repo, &commit, &file)?),
         Request::WorkingDiff { repo, file } => json(diff::working_diff(&repo, &file)?),
         Request::FindFiles { repo, text, limit } => json(log::find_files(&repo, &text, limit)?),
         Request::Commit { repo, message, files } => json(actions::commit(&repo, &message, &files)?),
         Request::Switch { repo, branch, create } => json(actions::switch(&repo, &branch, create)?),
+        Request::DeleteBranches { repo, branches } => json(branches::delete(&repo, &branches)?),
+        Request::RestoreBranches { repo, branches } => json(branches::restore(&repo, &branches)?),
         Request::Pull { repo } => json(actions::pull(&repo)?),
         Request::Push { repo } => json(actions::push(&repo)?),
         Request::Fetch { repo } => json(actions::fetch(&repo)?),
+        Request::Clone { url, folder } => json(repos::clone(&url, &folder)?),
+        Request::Create { path } => json(repos::create(&path)?),
     }
 }
 

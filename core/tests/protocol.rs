@@ -8,7 +8,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 struct Core {
     child: Child,
-    stdin: ChildStdin,
+    stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
     dir: PathBuf,
 }
@@ -21,11 +21,12 @@ impl Core {
         fs::write(dir.join("gitconfig"), "[user]\nname = Test\nemail = t@example.com\n[init]\ndefaultBranch = main\n").unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_gitport-core"))
             .env("GIT_CONFIG_GLOBAL", dir.join("gitconfig"))
+            .env("HOME", &dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let stdin = child.stdin.take().unwrap();
+        let stdin = child.stdin.take();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let mut ready = String::new();
         stdout.read_line(&mut ready).unwrap();
@@ -34,7 +35,7 @@ impl Core {
     }
 
     fn ask(&mut self, request: Value) -> Result<Value, String> {
-        writeln!(self.stdin, "{request}").unwrap();
+        writeln!(self.stdin.as_mut().unwrap(), "{request}").unwrap();
         let mut line = String::new();
         self.stdout.read_line(&mut line).unwrap();
         let mut reply: Value = serde_json::from_str(&line).unwrap();
@@ -153,18 +154,60 @@ fn stashes_merges_worktrees_and_conflicts() {
 }
 
 #[test]
+fn branches_clones_and_new_repos() {
+    let mut core = Core::start("branches");
+    let made = core.ask(json!({"id": 1, "do": "create", "path": "~/new/app"})).unwrap();
+    let path = core.dir.join("new/app");
+    assert_eq!(made, json!(path));
+    assert!(core.ask(json!({"id": 2, "do": "create", "path": "~/new/app"})).unwrap_err().contains("already"));
+    assert!(core.ask(json!({"id": 3, "do": "create", "path": "new"})).unwrap_err().contains("full path"));
+    assert_eq!(core.ask(json!({"id": 4, "do": "branches", "repo": path})).unwrap(), json!([]));
+    for message in ["one", "two"] {
+        core.git(&path, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    core.git(&path, &["switch", "-qc", "feature/x", "HEAD~1"]);
+    core.git(&path, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    core.git(&path, &["switch", "-q", "main"]);
+
+    let cloned = core.ask(json!({"id": 5, "do": "clone", "url": format!("{}/", path.display()), "folder": "~/copies"})).unwrap();
+    assert_eq!(cloned, json!(core.dir.join("copies/app")));
+    assert!(core.ask(json!({"id": 6, "do": "clone", "url": path, "folder": "~/copies"})).unwrap_err().contains("already exists"));
+    assert!(core.ask(json!({"id": 7, "do": "clone", "url": "--upload-pack=x", "folder": "~"})).is_err());
+
+    let branches = core.ask(json!({"id": 8, "do": "branches", "repo": cloned})).unwrap();
+    assert_eq!(branches.as_array().unwrap().len(), 2);
+    assert_eq!((&branches[0]["name"], &branches[0]["current"], &branches[0]["remote"]["name"]), (&json!("main"), &json!(true), &json!("origin/main")));
+    let x = &branches[1];
+    assert_eq!((&x["name"], &x["local"], &x["ahead"], &x["behind"]), (&json!("feature/x"), &Value::Null, &json!(1), &json!(1)));
+    // Switching to a remote branch makes a local one that follows it.
+    core.ask(json!({"id": 9, "do": "switch", "repo": cloned, "branch": "feature/x", "create": false})).unwrap();
+    let branches = core.ask(json!({"id": 10, "do": "branches", "repo": cloned})).unwrap();
+    assert_eq!((&branches[0]["name"], &branches[0]["remote"]["name"]), (&json!("feature/x"), &json!("origin/feature/x")));
+
+    // Delete a branch with a commit of its own, and bring it back.
+    core.ask(json!({"id": 12, "do": "switch", "repo": cloned, "branch": "main", "create": false})).unwrap();
+    let before = core.ask(json!({"id": 13, "do": "branches", "repo": cloned})).unwrap();
+    let mut wrong = before[1]["local"].clone();
+    wrong["commit"] = before[0]["local"]["commit"].clone();
+    assert!(core.ask(json!({"id": 14, "do": "delete_branches", "repo": cloned, "branches": [wrong]})).unwrap_err().contains("changed"));
+    assert!(core.ask(json!({"id": 15, "do": "delete_branches", "repo": cloned, "branches": [before[0]["local"]]})).is_err(), "the current branch stays");
+    let tips = json!([before[1]["local"]]);
+    core.ask(json!({"id": 16, "do": "delete_branches", "repo": cloned, "branches": tips})).unwrap();
+    assert_eq!(core.ask(json!({"id": 17, "do": "branches", "repo": cloned})).unwrap()[1]["local"], Value::Null);
+    core.ask(json!({"id": 18, "do": "restore_branches", "repo": cloned, "branches": tips})).unwrap();
+    assert_eq!(core.ask(json!({"id": 19, "do": "branches", "repo": cloned})).unwrap()[1]["local"], before[1]["local"]);
+
+    let found = core.ask(json!({"id": 11, "do": "find_repos", "root": "~"})).unwrap();
+    assert_eq!(found.as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn errors_are_answered_and_closing_stdin_ends_it() {
     let mut core = Core::start("errors");
     assert!(core.ask(json!({"id": 1, "do": "status", "repo": "/nope"})).unwrap_err().contains("does not exist"));
     assert!(core.ask(json!({"id": 2, "do": "status", "repo": core.dir})).unwrap_err().contains("not a git repository"));
     assert!(core.ask(json!({"id": 3, "do": "explode"})).unwrap_err().contains("Bad request"));
     assert!(core.ask(json!({"id": 4, "do": "commit_files", "repo": core.dir, "commit": "--output=x"})).is_err());
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    drop(std::mem::replace(&mut core.stdin, writer_as_stdin(writer)));
+    drop(core.stdin.take());
     assert!(core.child.wait().unwrap().success());
-}
-
-fn writer_as_stdin(writer: std::io::PipeWriter) -> ChildStdin {
-    ChildStdin::from(std::os::fd::OwnedFd::from(writer))
 }

@@ -31,7 +31,17 @@ export function timeAgo(ms: number, now = Date.now()): string {
   return unit ? relative.format(-Math.floor(seconds / unit[1]), unit[0]) : "just now"
 }
 
-export const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path
+export const isMac = navigator.platform.startsWith("Mac")
+
+/** ⌘ on a Mac, Ctrl elsewhere, without other modifiers that change the meaning. */
+export const hasCommandKey = (e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }) =>
+  !e.altKey && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+
+export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
+
+/** Writes the home directory as ~. */
+export const shortPath = (path: string, home: string) =>
+  home && path.startsWith(home) && /^[\\/]/.test(path.slice(home.length)) ? `~${path.slice(home.length)}` : path
 
 export const sameRepo = (a: Repo | null, b: Repo | null) => a?.host === b?.host && a?.path === b?.path
 

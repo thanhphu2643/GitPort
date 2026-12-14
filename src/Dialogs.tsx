@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog"
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { api, LOCAL, type Host, type Repo } from "./api"
-import { errorText } from "./util"
+import { errorText, shortPath } from "./util"
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -42,7 +42,98 @@ export function AddHostDialog({ onClose, onAdded }: { onClose: () => void; onAdd
   )
 }
 
-export function AddRepoDialog({ host, onClose, onAdded }: { host: Host; onClose: () => void; onAdded: (repo: Repo) => void }) {
+interface RepoDialogProps {
+  host: Host
+  onClose: () => void
+  onAdded: (repo: Repo) => void
+}
+
+const placeOf = (host: Host) => (host.id === LOCAL ? "this computer" : host.address)
+
+/** The folder that holds the newest repo in the list, as a first guess for another one. */
+function usualFolder(host: Host): string {
+  const last = host.repos[host.repos.length - 1]
+  return last ? shortPath(last.replace(/[\\/][^\\/]+$/, ""), host.home) : "~"
+}
+
+function FolderInput({ host, value, onChange }: { host: Host; value: string; onChange: (folder: string) => void }) {
+  const browse = async () => {
+    const path = await open({ directory: true, title: "Choose the folder to put the repo in" })
+    if (path) onChange(path)
+  }
+  return (
+    <div className="row">
+      <input spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Folder" value={value} onChange={e => onChange(e.target.value)} />
+      {host.id === LOCAL && <button type="button" onClick={() => void browse()}>Choose…</button>}
+    </div>
+  )
+}
+
+/** Makes a repo, adds it to the list and opens it. */
+function NewRepoForm({ host, title, button, busyText, ready, make, onClose, onAdded, children }: RepoDialogProps & {
+  title: string
+  button: string
+  busyText: string
+  ready: boolean
+  make: () => Promise<string>
+  children: ReactNode
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError("")
+    try {
+      const path = await make()
+      await api.setRepos(host.id, [...host.repos.filter(p => p !== path), path])
+      onAdded({ host: host.id, path })
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <form onSubmit={e => void submit(e)}>
+        {children}
+        {error && <p className="error-text">{error}</p>}
+        <div className="buttons">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={busy || !ready}>{busy ? busyText : button}</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+export function CloneDialog(props: RepoDialogProps) {
+  const { host } = props
+  const [url, setUrl] = useState("")
+  const [folder, setFolder] = useState(() => usualFolder(host))
+  return (
+    <NewRepoForm {...props} title={`Clone a repo to ${placeOf(host)}`} button="Clone" busyText="Cloning…"
+      ready={!!url.trim() && !!folder.trim()} make={() => api.cloneRepo(host.id, url, folder)}>
+      <label>Address<input autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="https://github.com/owner/repo.git" value={url} onChange={e => setUrl(e.target.value)} /></label>
+      <label>Put it in<FolderInput host={host} value={folder} onChange={setFolder} /></label>
+    </NewRepoForm>
+  )
+}
+
+export function CreateDialog(props: RepoDialogProps) {
+  const { host } = props
+  const [name, setName] = useState("")
+  const [folder, setFolder] = useState(() => usualFolder(host))
+  return (
+    <NewRepoForm {...props} title={`Create a repo on ${placeOf(host)}`} button="Create" busyText="Creating…"
+      ready={!!name.trim() && !!folder.trim()} make={() => api.createRepo(host.id, `${folder.trim().replace(/[\\/]+$/, "")}/${name.trim()}`)}>
+      <label>Name<input autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="my-project" value={name} onChange={e => setName(e.target.value)} /></label>
+      <label>Put it in<FolderInput host={host} value={folder} onChange={setFolder} /></label>
+    </NewRepoForm>
+  )
+}
+
+export function AddRepoDialog({ host, onClose, onAdded }: RepoDialogProps) {
   const local = host.id === LOCAL
   const [root, setRoot] = useState(local ? "" : "~")
   const [found, setFound] = useState<string[]>()
@@ -99,7 +190,7 @@ export function AddRepoDialog({ host, onClose, onAdded }: { host: Host; onClose:
         <div className="found">
           {shown.map(p => (
             <button key={p} onClick={() => void add(p)}>
-              {p.startsWith(`${host.home}/`) ? `~${p.slice(host.home.length)}` : p}
+              {shortPath(p, host.home)}
               {host.repos.includes(p) && <small> added</small>}
             </button>
           ))}

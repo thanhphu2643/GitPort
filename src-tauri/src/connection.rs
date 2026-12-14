@@ -1,20 +1,19 @@
-//! Starts gitport-core on this Mac or on a server.
+//! Starts gitport-core on this computer or on a server.
 //!
-//! A server needs nothing but ssh and git. One ssh master connection is opened per
-//! server; over it we copy the core (once per version) to ~/.cache/gitport and run it,
-//! talking through its stdin and stdout. No port or socket is opened on the server, and
-//! the core exits when the connection or the app ends.
+//! A server needs nothing but ssh and git. Everything happens in one ssh session, so a
+//! password is asked once and it works with any ssh client, also the one in Windows: a
+//! small script says what the server is, stores the core in ~/.cache/gitport if this
+//! version is not there yet, and then becomes the core. No port or socket is opened on
+//! the server, and the core exits when the session or the app ends.
 
 use crate::client::Client;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -43,15 +42,13 @@ impl From<std::io::Error> for ConnectError {
 pub struct Connection {
     pub home: String,
     client: Client,
-    /// For ssh's control socket.
-    dir: PathBuf,
-    processes: Mutex<Vec<Child>>,
+    /// The core itself, or the ssh that leads to it.
+    process: Mutex<Process>,
 }
 
 impl Connection {
     pub fn is_alive(&self) -> bool {
-        let mut processes = self.processes.lock().unwrap();
-        processes.iter_mut().all(|p| matches!(p.try_wait(), Ok(None)))
+        matches!(self.process.lock().unwrap().0.try_wait(), Ok(None))
     }
 
     pub fn ask(&self, request: Map<String, Value>) -> Result<String, String> {
@@ -61,17 +58,22 @@ impl Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        // The core exits by itself when its stdin closes; then the process is stopped.
         self.client.close();
-        for process in self.processes.lock().unwrap().iter_mut().rev() {
-            stop(process);
-        }
-        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 
-/// Closes stdin first, which lets the core (local or remote) exit by itself.
+/// Stops when dropped, also when connecting fails half way.
+struct Process(Child);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        stop(&mut self.0);
+    }
+}
+
+/// Gives the process a moment to exit by itself.
 fn stop(process: &mut Child) {
-    drop(process.stdin.take());
     let deadline = Instant::now() + Duration::from_millis(500);
     while Instant::now() < deadline {
         if !matches!(process.try_wait(), Ok(None)) {
@@ -83,61 +85,56 @@ fn stop(process: &mut Child) {
     let _ = process.wait();
 }
 
-/// Stops the processes again if connecting fails half way.
-struct Starting {
-    dir: PathBuf,
-    processes: Vec<Child>,
+struct Started {
+    process: Process,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    stderr: Arc<Mutex<String>>,
 }
 
-impl Starting {
-    /// A private directory with a short path: unix socket paths are limited to 104 bytes.
-    fn new() -> Result<Self, ConnectError> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("gitport-{}-{id}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::DirBuilder::new().mode(0o700).create(&dir)?;
-        Ok(Self { dir, processes: Vec::new() })
-    }
-
-    fn finish(mut self, home: String, client: Client) -> Connection {
-        Connection {
-            home,
-            client,
-            dir: std::mem::take(&mut self.dir),
-            processes: Mutex::new(std::mem::take(&mut self.processes)),
-        }
-    }
-
-    /// Runs a core and waits until it answers.
-    fn start_core(&mut self, mut command: Command) -> Result<Client, ConnectError> {
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-        let stderr = collect(child.stderr.take().unwrap());
-        let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-        self.processes.push(child);
-        Client::start(stdin, stdout, Duration::from_secs(30)).ok_or_else(|| {
-            thread::sleep(Duration::from_millis(50));
-            let reason = tidy_error(&stderr.lock().unwrap());
-            ConnectError::retry(format!("The git core did not start. {reason}"))
-        })
-    }
+fn start(command: &mut Command) -> Result<Started, ConnectError> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = quiet(command)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| ConnectError::fatal(format!("Cannot run {program}: {e}")))?;
+    let stderr = collect(child.stderr.take().unwrap());
+    let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    Ok(Started { process: Process(child), stdin, stdout: BufReader::new(stdout), stderr })
 }
 
-impl Drop for Starting {
-    fn drop(&mut self) {
-        for process in self.processes.iter_mut().rev() {
-            stop(process);
-        }
-        if !self.dir.as_os_str().is_empty() {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
-    }
+/// Keeps Windows from opening a console window for a command.
+pub fn quiet(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
+    command
 }
 
-pub fn open_local(cores: &Path) -> Result<Connection, ConnectError> {
-    let mut starting = Starting::new()?;
-    let client = starting.start_core(Command::new(cores.join("darwin-arm64")))?;
-    Ok(starting.finish(std::env::var("HOME").unwrap_or_default(), client))
+/// What the process said on stderr, once it had a moment to finish saying it.
+fn reason(stderr: &Mutex<String>) -> String {
+    thread::sleep(Duration::from_millis(50));
+    stderr.lock().unwrap().clone()
+}
+
+/// The core for this computer, relative to the resources.
+pub const LOCAL_CORE: &str = if cfg!(windows) {
+    "windows/gitport-core.exe"
+} else if cfg!(target_os = "macos") {
+    "core/darwin-arm64"
+} else if cfg!(target_arch = "aarch64") {
+    "core/linux-aarch64"
+} else {
+    "core/linux-x86_64"
+};
+
+pub fn open_local(resources: &Path) -> Result<Connection, ConnectError> {
+    let Started { process, stdin, stdout, stderr } = start(&mut Command::new(resources.join(LOCAL_CORE)))?;
+    let client = Client::start(stdin, stdout, Duration::from_secs(30))
+        .ok_or_else(|| ConnectError::retry(format!("The git core did not start. {}", tidy_error(&reason(&stderr)))))?;
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+    Ok(Connection { home, client, process: Mutex::new(process) })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -166,125 +163,125 @@ impl Target {
     }
 }
 
-struct Ssh<'a> {
-    target: &'a Target,
-    control: PathBuf,
-}
+/// Runs on the server, in any POSIX sh. It must not contain a single quote.
+/// After GP-END it reads the wanted core's name and size, and the core itself if missing.
+const SCRIPT: &str = r#"
+echo "GP-OS=$(uname -s) $(uname -m)"
+echo "GP-HOME=$HOME"
+command -v git >/dev/null 2>&1 && echo GP-GIT=1
+echo GP-END
+read -r name size || exit 1
+umask 077
+d="$HOME/.cache/gitport"
+mkdir -p "$d" && chmod 700 "$d" || exit 1
+if [ -x "$d/$name" ]; then
+  echo GP-HAVE
+else
+  echo GP-SEND
+  t="$d/upload.$$"
+  trap "rm -f \"$t\"" EXIT
+  head -c "$size" > "$t" && [ "$(wc -c < "$t")" -eq "$size" ] && chmod 700 "$t" || exit 1
+  rm -f "$d"/core-*
+  mv "$t" "$d/$name" || exit 1
+  trap - EXIT
+fi
+exec "$d/$name"
+"#;
 
-impl Ssh<'_> {
-    fn command(&self, options: &[&str], remote: Option<&str>) -> Command {
-        let mut command = Command::new("ssh");
-        command.arg("-T").arg("-S").arg(&self.control);
-        command.args(["-o", "RemoteCommand=none", "-o", "PermitLocalCommand=no"]);
-        command.args(options);
-        if let Some(port) = self.target.port {
-            command.arg("-p").arg(port.to_string());
-        }
-        command.arg("--").arg(&self.target.dest);
-        if let Some(script) = remote {
-            // The login shell may be fish or csh, so hand the script to sh.
-            assert!(!script.contains('\''));
-            command.arg(format!("sh -c '{script}'"));
-        }
-        command
+fn ssh_command(target: &Target, interactive: bool) -> Result<Command, ConnectError> {
+    let mut command = Command::new("ssh");
+    command.args(["-T", "-C"]);
+    for option in [
+        "RemoteCommand=none",
+        "PermitLocalCommand=no",
+        "ControlMaster=no",
+        "ControlPath=none",
+        "ClearAllForwardings=yes",
+        "ConnectTimeout=10",
+        "ServerAliveInterval=10",
+        "ServerAliveCountMax=3",
+        if interactive { "BatchMode=no" } else { "BatchMode=yes" },
+    ] {
+        command.args(["-o", option]);
     }
-
-    fn run(&self, script: &str, input: &[u8]) -> Result<String, ConnectError> {
-        let mut child = self
-            .command(&["-o", "ControlMaster=no", "-o", "BatchMode=yes"], Some(script))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let mut stdin = child.stdin.take().unwrap();
-        let input = input.to_vec();
-        let writer = thread::spawn(move || stdin.write_all(&input));
-        let out = child.wait_with_output()?;
-        let _ = writer.join();
-        if !out.status.success() {
-            return Err(ConnectError::retry(tidy_error(&String::from_utf8_lossy(&out.stderr))));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    if let Some(port) = target.port {
+        command.arg("-p").arg(port.to_string());
     }
-}
-
-pub fn open_ssh(cores: &Path, target: &Target, interactive: bool) -> Result<Connection, ConnectError> {
-    let mut starting = Starting::new()?;
-    let ssh = Ssh { target, control: starting.dir.join("ctl") };
-
-    start_master(&ssh, interactive, &mut starting)?;
-
-    let info = probe(&ssh)?;
-    let core = fs::read(cores.join(info.core_file))
-        .map_err(|e| ConnectError::fatal(format!("Cannot read the bundled core: {e}")))?;
-    let hash = Sha256::digest(&core).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
-    let name = format!("core-{hash}");
-    install(&ssh, &name, &core)?;
-
-    let command = ssh.command(
-        &["-o", "ControlMaster=no", "-o", "BatchMode=yes"],
-        Some(&format!("exec \"$HOME/.cache/gitport/{name}\"")),
-    );
-    let client = starting.start_core(command)?;
-    Ok(starting.finish(info.home, client))
-}
-
-fn start_master(ssh: &Ssh, interactive: bool, starting: &mut Starting) -> Result<(), ConnectError> {
-    let mut command = ssh.command(
-        &[
-            "-M", "-C",
-            "-o", "ControlPersist=no",
-            "-o", "ClearAllForwardings=yes",
-            "-o", "ConnectTimeout=10",
-            "-o", "ServerAliveInterval=10",
-            "-o", "ServerAliveCountMax=3",
-            "-o", if interactive { "BatchMode=no" } else { "BatchMode=yes" },
-        ],
-        // Not -N: this ends when our end of stdin closes, even if the app crashes.
-        Some("cat >/dev/null"),
-    );
+    // The login shell may be fish or csh, so hand the script to sh.
+    command.arg("--").arg(&target.dest).arg(format!("sh -c '{}'", SCRIPT.trim()));
     if interactive {
         command
             .env("SSH_ASKPASS", std::env::current_exe()?)
             .env("SSH_ASKPASS_REQUIRE", "force")
             .env("GITPORT_ASKPASS", "1");
+        // ssh before 8.4, as in Windows 10, only asks this way when DISPLAY is set.
+        if std::env::var_os("DISPLAY").is_none() {
+            command.env("DISPLAY", ":0");
+        }
     }
-    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
-    let stderr = collect(child.stderr.take().unwrap());
-    starting.processes.push(child);
-    let master = starting.processes.last_mut().unwrap();
+    Ok(command)
+}
 
-    let deadline = Instant::now() + Duration::from_secs(if interactive { 180 } else { 30 });
-    // ssh creates the control socket once it has logged in.
-    while !ssh.control.exists() {
-        if master.try_wait()?.is_some() {
-            thread::sleep(Duration::from_millis(50));
-            let text = stderr.lock().unwrap().clone();
-            let needs_user = ["Permission denied", "Host key verification failed", "Could not resolve", "Bad ", "Too many authentication"]
-                .iter()
-                .any(|m| text.contains(m));
-            return Err(ConnectError { message: tidy_error(&text), needs_user });
+/// Runs work that may block on a process. The work ends when the process is stopped.
+fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Result<T, ConnectError> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || tx.send(work()));
+    rx.recv_timeout(limit).map_err(|_| ConnectError::retry("Timed out while connecting"))
+}
+
+/// Reads up to a line that ends with one of these. Returns everything before it, and the line.
+fn read_until(reader: &mut impl BufRead, ends: &[&str]) -> Option<(String, String)> {
+    let mut before = String::new();
+    loop {
+        let mut line = Vec::new();
+        if reader.read_until(b'\n', &mut line).ok()? == 0 {
+            return None;
         }
-        if Instant::now() > deadline {
-            return Err(ConnectError::retry("Timed out while connecting"));
+        let line = String::from_utf8_lossy(&line).trim_end().to_string();
+        if ends.iter().any(|end| line.ends_with(end)) {
+            return Some((before, line));
         }
-        thread::sleep(Duration::from_millis(25));
+        before.push_str(&line);
+        before.push('\n');
     }
-    Ok(())
+}
+
+pub fn open_ssh(resources: &Path, target: &Target, interactive: bool) -> Result<Connection, ConnectError> {
+    let Started { process, mut stdin, mut stdout, stderr } = start(&mut ssh_command(target, interactive)?)?;
+
+    // Logging in may wait for somebody to type a password.
+    let limit = Duration::from_secs(if interactive { 180 } else { 30 });
+    let (greeting, mut stdout) = within(limit, move || (read_until(&mut stdout, &["GP-END"]), stdout))?;
+    let Some((greeting, _)) = greeting else {
+        let text = reason(&stderr);
+        let needs_user = ["Permission denied", "Host key verification failed", "Could not resolve", "Bad ", "Too many authentication"]
+            .iter()
+            .any(|m| text.contains(m));
+        return Err(ConnectError { message: tidy_error(&text), needs_user });
+    };
+    let info = parse_probe(&greeting)?;
+
+    let core = fs::read(resources.join("core").join(info.core_file))
+        .map_err(|e| ConnectError::fatal(format!("Cannot read the bundled core: {e}")))?;
+    let hash = Sha256::digest(&core).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
+    let sent = within(Duration::from_secs(120), move || -> Option<_> {
+        writeln!(stdin, "core-{hash} {}", core.len()).ok()?;
+        let (_, reply) = read_until(&mut stdout, &["GP-HAVE", "GP-SEND"])?;
+        if reply.ends_with("GP-SEND") {
+            stdin.write_all(&core).ok()?;
+        }
+        Some((stdin, stdout))
+    })?;
+    let client = sent.and_then(|(stdin, stdout)| Client::start(stdin, stdout, Duration::from_secs(60)));
+    let client = client.ok_or_else(|| {
+        ConnectError::retry(format!("Could not start the git core on the server. {}", tidy_error(&reason(&stderr))))
+    })?;
+    Ok(Connection { home: info.home, client, process: Mutex::new(process) })
 }
 
 struct ServerInfo {
     home: String,
     core_file: &'static str,
-}
-
-fn probe(ssh: &Ssh) -> Result<ServerInfo, ConnectError> {
-    let out = ssh.run(
-        "echo \"GP-OS=$(uname -s) $(uname -m)\"; echo \"GP-HOME=$HOME\"; \
-         command -v git >/dev/null 2>&1 && echo GP-GIT=1; true",
-        b"",
-    )?;
-    parse_probe(&out)
 }
 
 fn parse_probe(out: &str) -> Result<ServerInfo, ConnectError> {
@@ -303,29 +300,6 @@ fn parse_probe(out: &str) -> Result<ServerInfo, ConnectError> {
     let home = get("GP-HOME=").filter(|h| h.starts_with('/'));
     let home = home.ok_or_else(|| ConnectError::fatal("The server account has no home directory"))?;
     Ok(ServerInfo { home: home.trim_end_matches('/').to_string(), core_file })
-}
-
-/// Copies the core to the server unless this exact build is already there.
-fn install(ssh: &Ssh, name: &str, core: &[u8]) -> Result<(), ConnectError> {
-    let dir = "d=\"$HOME/.cache/gitport\"; umask 077";
-    let have = ssh.run(
-        &format!("{dir}; mkdir -p \"$d\" && chmod 700 \"$d\" && [ -x \"$d/{name}\" ] && echo GP-HAVE; [ -d \"$d\" ]"),
-        b"",
-    )?;
-    if have.contains("GP-HAVE") {
-        return Ok(());
-    }
-    // Move it into place only when complete, so a dropped connection leaves no broken core.
-    ssh.run(
-        &format!(
-            "{dir}; t=\"$d/upload.$$\"; cat > \"$t\" && [ \"$(wc -c < \"$t\")\" -eq {} ] \
-             && chmod 700 \"$t\" && rm -f \"$d\"/core-* && mv \"$t\" \"$d/{name}\" || {{ rm -f \"$t\"; exit 1; }}",
-            core.len()
-        ),
-        core,
-    )
-    .map_err(|e| ConnectError { message: format!("Could not copy the git core to the server. {}", e.message), ..e })?;
-    Ok(())
 }
 
 /// Drains a pipe in the background, keeping the last few kilobytes.
@@ -358,21 +332,18 @@ fn tidy_error(stderr: &str) -> String {
     line.unwrap_or("The connection closed").trim_start_matches("ssh: ").to_string()
 }
 
-pub fn make_executable(path: &Path) {
-    if let Ok(meta) = fs::metadata(path) {
-        if meta.permissions().mode() & 0o100 == 0 {
-            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
-    fn cores() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/core")
+    fn resources() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("resources")
+    }
+
+    #[test]
+    fn script_survives_quoting() {
+        assert!(!SCRIPT.contains('\''));
     }
 
     #[test]
@@ -417,11 +388,8 @@ mod tests {
 
     #[test]
     fn local_core() {
-        let connection = open_local(&cores()).unwrap();
+        let connection = open_local(&resources()).unwrap();
         check(&connection, Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_str().unwrap());
-        let dir = connection.dir.clone();
-        drop(connection);
-        assert!(!dir.exists());
     }
 
     /// Run with scripts/test-ssh.sh, which starts a throwaway sshd in Docker.
@@ -431,7 +399,7 @@ mod tests {
         let target = Target::parse(&std::env::var("GITPORT_TEST_SSH").unwrap()).unwrap();
         for round in 0..2 {
             let start = Instant::now();
-            let connection = open_ssh(&cores(), &target, false).map_err(|e| e.message).unwrap();
+            let connection = open_ssh(&resources(), &target, false).map_err(|e| e.message).unwrap();
             println!("round {round}: connected in {:?}", start.elapsed());
             check(&connection, &connection.home);
             let start = Instant::now();

@@ -54,6 +54,29 @@ export interface Diff {
   hunks: { title: string; oldStart: number; newStart: number; lines: string[] }[]
 }
 
+export interface Tip {
+  name: string
+  commit: string
+  follows?: [remote: string, ref: string]
+}
+
+export interface Branch {
+  /** Without the remote's name. */
+  name: string
+  local: Tip | null
+  remote: Tip | null
+  current: boolean
+  /** It had a remote branch, which was deleted there. */
+  gone: boolean
+  /** Compared with the current commit; null if unknown. */
+  ahead: number | null
+  behind: number | null
+  /** Compared with its own remote branch. */
+  push: number
+  pull: number
+  time: number
+}
+
 export interface FileMatch {
   commit: string
   files: string[]
@@ -87,6 +110,9 @@ export const api = {
   removeHost: (id: string) => invoke<void>("remove_host", { id }),
   setRepos: (id: string, repos: string[]) => invoke<void>("set_repos", { id, repos }),
   findRepos: (id: string, root: string) => ask<string[]>(id, { do: "find_repos", root }),
+  /** These answer with the path of the new repo. */
+  cloneRepo: (id: string, url: string, folder: string) => ask<string>(id, { do: "clone", url, folder }),
+  createRepo: (id: string, path: string) => ask<string>(id, { do: "create", path }),
 }
 
 async function ask<T>(id: string, request: { do: string; [key: string]: unknown }): Promise<T> {
@@ -99,6 +125,7 @@ const query = <T>(name: string) => (repo: Repo, options: object = {}) =>
 const queries = {
   status: query<RepoStatus>("status"),
   log: query<Log>("log"),
+  branches: query<Branch[]>("branches"),
   commitFiles: query<ChangedFile[]>("commit_files"),
   commitDiff: query<Diff>("commit_diff"),
   workingDiff: query<Diff>("working_diff"),
@@ -107,6 +134,7 @@ const queries = {
 
 export const loadStatus = (repo: Repo) => queries.status(repo)
 export const loadLog = (repo: Repo, limit: number) => queries.log(repo, { limit })
+export const loadBranches = (repo: Repo) => queries.branches(repo)
 export const loadCommitFiles = (repo: Repo, commit: string) => queries.commitFiles(repo, { commit })
 export const loadCommitDiff = (repo: Repo, commit: string, file: ChangedFile) => queries.commitDiff(repo, { commit, file })
 export const loadWorkingDiff = (repo: Repo, file: ChangedFile) => queries.workingDiff(repo, { file })
@@ -117,6 +145,9 @@ export const git = {
   /** Commits exactly these files as they are on disk, whatever else is staged. */
   commit: (repo: Repo, message: string, files: ChangedFile[]) => query<string>("commit")(repo, { message, files }),
   switch: (repo: Repo, branch: string, create = false) => query<string>("switch")(repo, { branch, create }),
+  /** Local branches only, merged or not. */
+  deleteBranches: (repo: Repo, branches: Tip[]) => query<string>("delete_branches")(repo, { branches }),
+  restoreBranches: (repo: Repo, branches: Tip[]) => query<string>("restore_branches")(repo, { branches }),
   pull: (repo: Repo) => query<string>("pull")(repo),
   push: (repo: Repo) => query<string>("push")(repo),
   fetch: (repo: Repo) => query<string>("fetch")(repo),

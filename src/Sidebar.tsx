@@ -1,8 +1,10 @@
-import { useState } from "react"
+import { useState, type PointerEvent } from "react"
 import { api, LOCAL, type Host, type Repo } from "./api"
 import { useStatus, useToast } from "./hooks"
 import { Icon } from "./icons"
 import { baseName, colorFor, errorText, sameRepo } from "./util"
+
+const SIDEBAR = 200
 
 export function Sidebar({ hosts, selected, onSelect, onAddRepo, onAddHost }: {
   hosts: Host[]
@@ -11,16 +13,30 @@ export function Sidebar({ hosts, selected, onSelect, onAddRepo, onAddHost }: {
   onAddRepo: (host: Host) => void
   onAddHost: () => void
 }) {
+  const [width, setWidth] = useState(() => Number(localStorage.getItem("sidebar-width")) || SIDEBAR)
+  const resize = (to: number) => {
+    const next = Math.min(380, Math.max(150, Math.round(to)))
+    setWidth(next)
+    localStorage.setItem("sidebar-width", String(next))
+  }
+  const startResize = (e: PointerEvent<HTMLElement>) => {
+    const from = e.clientX - width
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    handle.onpointermove = move => resize(move.clientX - from)
+    handle.onlostpointercapture = () => { handle.onpointermove = null }
+  }
+
   return (
-    <nav className="sidebar">
-      <div className="titlebar" data-tauri-drag-region />
-      <div className="spaces">
-        <span>Spaces</span>
+    <nav className="sidebar" style={{ width }}>
+      <div className="titlebar" data-tauri-drag-region>
+        <span className="app-name">GitPort</span>
         <button className="icon" title="Add a server" onClick={onAddHost}><Icon name="plus" /></button>
       </div>
       <div className="hosts">
         {hosts.map(h => <HostGroup key={h.id} host={h} selected={selected} onSelect={onSelect} onAddRepo={() => onAddRepo(h)} />)}
       </div>
+      <div className="resizer" title="Drag to resize, double-click to reset" onPointerDown={startResize} onDoubleClick={() => resize(SIDEBAR)} />
     </nav>
   )
 }

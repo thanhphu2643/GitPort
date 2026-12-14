@@ -1,12 +1,12 @@
-//! Talks to gitport-core, which runs on this Mac or at the other end of ssh, over its
+//! Talks to gitport-core, which runs on this computer or at the other end of ssh, over its
 //! stdin and stdout. See core/src/main.rs for the protocol.
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{ChildStdin, ChildStdout};
+use std::io::{BufRead, Write};
+use std::process::ChildStdin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -34,7 +34,7 @@ pub struct Client {
 
 impl Client {
     /// Waits until the core is ready. Returns None if it does not get there.
-    pub fn start(stdin: ChildStdin, stdout: ChildStdout, timeout: Duration) -> Option<Self> {
+    pub fn start(stdin: ChildStdin, stdout: impl BufRead + Send + 'static, timeout: Duration) -> Option<Self> {
         let waiting: Waiting = Arc::new(Mutex::new(Some(HashMap::new())));
         let (ready, is_ready) = mpsc::channel();
         let shared = waiting.clone();
@@ -70,8 +70,8 @@ impl Client {
     }
 }
 
-fn listen(stdout: impl Read, waiting: &Waiting, ready: mpsc::Sender<()>) {
-    let mut lines = BufReader::new(stdout).split(b'\n').map_while(Result::ok);
+fn listen(stdout: impl BufRead, waiting: &Waiting, ready: mpsc::Sender<()>) {
+    let mut lines = stdout.split(b'\n').map_while(Result::ok);
     // A server's shell profile may print something first.
     if !lines.any(|line| line.ends_with(READY)) {
         return;

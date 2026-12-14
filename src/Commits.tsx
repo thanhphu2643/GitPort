@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { loadCommitFiles, type Commit, type Ref, type Repo, type RepoStatus } from "./api"
 import { CommitDiff } from "./Diff"
 import { FileList } from "./FileList"
@@ -9,7 +9,7 @@ import { repoKey, useToast } from "./hooks"
 import { Icon } from "./icons"
 import { colorFor, countKinds, errorText, initials, pastel, timeAgo } from "./util"
 
-const ROW = 40
+const ROW = 36
 const CARD = 420
 const LANE = 14
 const MAX_LANES = 12
@@ -31,7 +31,7 @@ function labelsFor(refs: Ref[], head: string | null): Label[] {
   const shortName = (r: Ref) => (r.kind === "remote" ? r.name.slice(r.name.indexOf("/") + 1) : r.name)
   return refs
     .filter(r => r.kind !== "remote" || !local.has(shortName(r)))
-    .map(r => ({ name: r.name, color: pastel(colorFor(shortName(r))), head: r.kind === "branch" && r.name === head }))
+    .map(r => ({ name: r.name, color: colorFor(shortName(r)), head: r.kind === "branch" && r.name === head }))
     .sort((a, b) => Number(b.head) - Number(a.head))
 }
 
@@ -39,11 +39,11 @@ function Labels({ labels }: { labels: Label[] }) {
   if (!labels.length) return null
   return (
     <span className="labels" title={labels.map(l => l.name).join("\n")}>
-      <span className="label" style={{ background: labels[0].color }}>
+      <span className="label" style={{ "--color": labels[0].color } as CSSProperties}>
         {labels[0].head && <Icon name="check" size={13} />}
         <span className="label-name">{labels[0].name}</span>
       </span>
-      {labels.length > 1 && <span className="label" style={{ background: labels[0].color }}>+{labels.length - 1}</span>}
+      {labels.length > 1 && <span className="label" style={{ "--color": labels[0].color } as CSSProperties}>+{labels.length - 1}</span>}
     </span>
   )
 }
@@ -178,39 +178,37 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
             if (i < 0) {
               return (
                 <div key="wip" className="commit-row" style={style} onClick={onShowChanges}>
-                  <span className="refs" />
+                  <span className="graph" style={{ width: lanes * LANE + 6 }}><span className="wip-dot" /></span>
                   <div className="cell">
                     <div className="summary">
-                      <span className="avatar wip" />
                       <span className="message">{files.length} changed {files.length === 1 ? "file" : "files"}</span>
                       <span className="counts">
                         {countKinds(files).map(([kind, n]) => <span key={kind}>{n}<b className={`type-${kind}`}>{kind}</b></span>)}
                       </span>
                     </div>
                   </div>
-                  <span style={{ width: lanes * LANE + 6, flex: "none" }} />
-                  <span className="time" />
                 </div>
               )
             }
             const c = commits[i]
             const time = timeAgo(c.time * 1000)
-            const sameTime = i > 0 && timeAgo(commits[i - 1].time * 1000) === time
+            const [subject, ...rest] = c.message.split("\n")
+            const body = rest.join(" ").trim()
             const open = c.id === selected
             return (
               <div key={c.id} className={`commit-row ${open ? "open" : ""} ${fresh.has(c.id) ? "fresh" : ""}`} style={style}>
-                <span className="refs"><Labels labels={labelsFor(refsOf.get(c.id) ?? [], status.branch)} /></span>
+                <Graph row={graph.rows[i]} lanes={lanes} />
                 <div className="cell">
                   <div className="summary" onClick={() => toggle(c.id)}>
+                    <Labels labels={labelsFor(refsOf.get(c.id) ?? [], status.branch)} />
+                    <span className="message">{c.stash && <i>stash </i>}{subject}<small>{body.replace(/\s+/g, " ")}</small></span>
                     <Avatar name={c.author} />
-                    <span className="message">{c.stash && <i>stash </i>}{c.message.replace(/\s+/g, " ")}</span>
+                    <span className="time" title={new Date(c.time * 1000).toLocaleString()}>{time}</span>
                   </div>
                   {(open || c.id === closing) && (
                     <CommitCard repo={repo} commit={c} leaving={!open} onClose={() => toggle(c.id)} onFile={setFile} />
                   )}
                 </div>
-                <Graph row={graph.rows[i]} lanes={lanes} />
-                <span className="time" title={new Date(c.time * 1000).toLocaleString()}>{sameTime && !open ? "" : time}</span>
               </div>
             )
           })}

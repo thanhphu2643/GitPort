@@ -99,6 +99,9 @@ pub fn prepare_environment() {
 
 /// Apps from the Dock and ssh commands get a bare PATH. Ask the user's shell for the real one.
 fn login_path() -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
     let shell = env::var("SHELL").ok()?;
     let mut child = Command::new(shell)
         .args(["-l", "-i", "-c", "env"])

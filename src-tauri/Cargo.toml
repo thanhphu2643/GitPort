@@ -1,7 +1,7 @@
 [package]
 name = "gitport"
-version = "0.1.0"
-description = "A git client for repos on this Mac and on your servers"
+version = "1.0.0"
+description = "A git client for repos on this computer and on your servers"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 publish = false
