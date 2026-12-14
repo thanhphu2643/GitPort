@@ -5,5 +5,6 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: { port: 1437, strictPort: true },
-  build: { target: "safari15" },
+  // The CSP allows no data: addresses, so small fonts must stay files.
+  build: { target: "safari15", assetsInlineLimit: 0 },
 })

@@ -7,6 +7,7 @@ import { Icon } from "./icons"
 import { RepoMenu, type MenuAction } from "./RepoMenu"
 import { RepoView } from "./RepoView"
 import { Sidebar } from "./Sidebar"
+import { Tips } from "./Tips"
 import { errorText, hasCommandKey } from "./util"
 
 const SELECTED = "selected-repo"
@@ -48,7 +49,7 @@ export function App() {
   const act = useCallback((action: MenuAction) => setDialog({ action, on: target }), [target])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!hasCommandKey(e) || document.querySelector("dialog")) return
+      if (!hasCommandKey(e) || document.querySelector("[role=dialog]")) return
       const key = e.key.toLowerCase()
       const action = key === "o" && !e.shiftKey ? "open" : key === "n" ? (e.shiftKey ? "create" : "clone") : undefined
       if (!action) return
@@ -83,12 +84,14 @@ export function App() {
       <div className="toasts" aria-live="polite">
         {toasts.map(t => (
           <div key={t.id} className={`toast ${t.error ? "error" : ""}`}>
+            <Icon name={t.error ? "alert" : "done"} size={16} />
             <pre>{t.text}</pre>
             {t.undo && <button className="undo" onClick={() => { dismiss(t.id); t.undo?.() }}>Undo</button>}
-            <button className="icon" title="Dismiss" onClick={() => dismiss(t.id)}><Icon name="close" size={14} /></button>
+            <button className="icon" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="close" size={14} /></button>
           </div>
         ))}
       </div>
+      <Tips />
     </ToastContext.Provider>
   )
 }

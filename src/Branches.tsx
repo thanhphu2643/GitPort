@@ -19,7 +19,7 @@ export function Branches({ repo, status, blocked }: { repo: Repo; status: RepoSt
   const name = text.trim()
   const matching = data?.filter(b => `${b.local?.name ?? ""} ${b.remote?.name ?? ""}`.toLowerCase().includes(name.toLowerCase()))
   // Usually finished work that only this computer still has. A search finds it all the same.
-  const isOld = (b: Branch) => b.gone && !b.current
+  const isOld = (b: Branch) => b.gone && !b.current && !b.main
   const old = matching?.filter(isOld) ?? []
   const shown = matching && [...matching.filter(b => !isOld(b)), ...(showGone || name ? old : [])]
   const canCreate = !!name && !!data && !data.some(b => b.name === name)
@@ -60,19 +60,19 @@ export function Branches({ repo, status, blocked }: { repo: Repo; status: RepoSt
                 : <><b>{b.ahead}</b> ahead, <b>{b.behind}</b> behind</>}
             </span>
             <span className="track">
-              {b.local && <span className="label" title={b.local.name}>{b.current && <Icon name="check" size={12} />}<span className="label-name">{b.local.name}</span></span>}
-              <span className={`link ${b.local && b.remote ? "" : "loose"}`} title={b.push || b.pull ? `${b.push} to push, ${b.pull} to pull` : undefined}>
+              {b.local && <span className="label" data-tip={b.local.name}>{b.current && <Icon name="check" size={12} />}<span className="label-name">{b.local.name}</span></span>}
+              <span className={`link ${b.local && b.remote ? "" : "loose"}`} data-tip={b.push || b.pull ? `${b.push} to push, ${b.pull} to pull` : undefined}>
                 {(b.push > 0 || b.pull > 0) && <em>{b.push > 0 && `↑${b.push}`} {b.pull > 0 && `↓${b.pull}`}</em>}
               </span>
               {b.gone && <span className="gone-note">deleted on the remote</span>}
-              {b.remote && <span className="label remote" title={b.remote.name}><span className="label-name">{b.remote.name}</span></span>}
+              {b.remote && <span className="label remote" data-tip={b.remote.name}><span className="label-name">{b.remote.name}</span></span>}
             </span>
-            <span className="time" title={new Date(b.time * 1000).toLocaleString()}>{timeAgo(b.time * 1000)}</span>
+            <span className="time" data-tip={new Date(b.time * 1000).toLocaleString()}>{timeAgo(b.time * 1000)}</span>
             {b.current ? <span /> : (
               <span className="branch-actions">
                 <button className="switch" disabled={blocked} onClick={() => open(b)}>Switch</button>
-                {b.local && (
-                  <button className="icon danger" aria-label={`Delete ${b.name}`} title={b.remote ? "Delete the local branch; the one on the remote stays" : "Delete this local branch"}
+                {b.local && !b.main && (
+                  <button className="icon danger" aria-label={`Delete ${b.name}`} data-tip={b.remote ? "Delete the local branch; the one on the remote stays" : "Delete this local branch"}
                     disabled={blocked} onClick={() => remove([b])}><Icon name="trash" size={15} /></button>
                 )}
               </span>

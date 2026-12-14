@@ -3,6 +3,7 @@ import { git, type Repo, type RepoStatus } from "./api"
 import { WorkingDiff } from "./Diff"
 import { FileList } from "./FileList"
 import { useAction } from "./hooks"
+import { Split } from "./Split"
 import { hasCommandKey } from "./util"
 
 // Unfinished messages survive switching views and repos.
@@ -44,8 +45,7 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
   }
 
   return (
-    <div className="split">
-      <div className="side">
+    <Split path={selected.path} side={<>
         <label className="select-all">
           <input
             type="checkbox"
@@ -75,11 +75,8 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
             {action.running ? "Working…" : `Commit ${included.length} ${included.length === 1 ? "file" : "files"} to ${status.branch ?? "detached HEAD"}`}
           </button>
         </div>
-      </div>
-      <div className="main">
-        <div className="path">{selected.path}</div>
-        <WorkingDiff repo={repo} file={selected} />
-      </div>
-    </div>
+      </>}>
+      <WorkingDiff repo={repo} file={selected} />
+    </Split>
   )
 }

@@ -16,6 +16,8 @@ pub struct Branch {
     remote: Option<Tip>,
     /// The current branch.
     current: bool,
+    /// A main branch, which must not be deleted.
+    main: bool,
     /// It had a remote branch, which was deleted there.
     gone: bool,
     /// Commits that only this branch or only HEAD has. None if unknown.
@@ -48,6 +50,10 @@ pub fn load(repo: &str) -> Result<Vec<Branch>, String> {
         ],
     )?;
     let mut branches = parse(&text);
+    let default = default_branch(repo);
+    for branch in &mut branches {
+        branch.main = is_main(&branch.name, default.as_deref());
+    }
     branches.sort_by_key(|b| (!b.current, -b.time));
     if git::resolve(repo, "HEAD").is_some() {
         count(repo, &mut branches);
@@ -55,10 +61,24 @@ pub fn load(repo: &str) -> Result<Vec<Branch>, String> {
     Ok(branches)
 }
 
+/// The branch that the remote calls its default.
+fn default_branch(repo: &str) -> Option<String> {
+    let name = git::read_text(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).ok()?;
+    name.trim().strip_prefix("refs/remotes/origin/").map(str::to_string)
+}
+
+fn is_main(name: &str, default: Option<&str>) -> bool {
+    name == "main" || name == "master" || Some(name) == default
+}
+
 /// Deletes local branches, merged or not. Their commits stay in the repo for a while (two
 /// weeks by default), so `restore` can bring the branches back.
 pub fn delete(repo: &str, branches: &[Tip]) -> Result<String, String> {
+    let default = default_branch(repo);
     for branch in branches {
+        if is_main(&branch.name, default.as_deref()) {
+            return Err(format!("{} is a main branch. Nothing was deleted.", branch.name));
+        }
         // Do not delete commits that the user has not seen.
         if git::resolve(repo, &format!("refs/heads/{}", branch.name)).as_ref() != Some(&branch.commit) {
             return Err(format!("{} has changed in the meantime. Nothing was deleted.", branch.name));
@@ -101,6 +121,7 @@ fn parse(text: &str) -> Vec<Branch> {
             local: Some(tip(f, "refs/heads/")),
             remote: remote.map(|r| tip(r, "refs/remotes/")),
             current: f[5] == "*",
+            main: false,
             gone: f[4] == "gone" && remote.is_none(),
             ahead: None,
             behind: None,
@@ -117,6 +138,7 @@ fn parse(text: &str) -> Vec<Branch> {
                 local: None,
                 remote: Some(tip(f, "refs/remotes/")),
                 current: false,
+                main: false,
                 gone: false,
                 ahead: None,
                 behind: None,

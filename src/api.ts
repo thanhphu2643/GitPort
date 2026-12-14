@@ -66,6 +66,8 @@ export interface Branch {
   local: Tip | null
   remote: Tip | null
   current: boolean
+  /** A main branch, which cannot be deleted. */
+  main: boolean
   /** It had a remote branch, which was deleted there. */
   gone: boolean
   /** Compared with the current commit; null if unknown. */

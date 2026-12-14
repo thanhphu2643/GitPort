@@ -7,16 +7,18 @@ import { FileList } from "./FileList"
 import { layoutGraph, type GraphRow } from "./graph"
 import { repoKey, useToast } from "./hooks"
 import { Icon } from "./icons"
+import { Split } from "./Split"
 import { colorFor, countKinds, errorText, initials, pastel, timeAgo } from "./util"
 
 const ROW = 36
-const CARD = 420
+const CARD = 420 // the most; less when the content is short
+const CARD_SPACE = 40 // around the content of a card: margins, border and padding
 const LANE = 14
 const MAX_LANES = 12
 const ANIMATION = 300 // --slow in style.css
 
 export function Avatar({ name }: { name: string }) {
-  return <span className="avatar" style={{ background: pastel(colorFor(name)) }} title={name}>{initials(name)}</span>
+  return <span className="avatar" style={{ background: pastel(colorFor(name)) }} data-tip={name}>{initials(name)}</span>
 }
 
 interface Label {
@@ -38,7 +40,7 @@ function labelsFor(refs: Ref[], head: string | null): Label[] {
 function Labels({ labels }: { labels: Label[] }) {
   if (!labels.length) return null
   return (
-    <span className="labels" title={labels.map(l => l.name).join("\n")}>
+    <span className="labels" data-tip={labels.map(l => l.name).join("\n")}>
       <span className="label" style={{ "--color": labels[0].color } as CSSProperties}>
         {labels[0].head && <Icon name="check" size={13} />}
         <span className="label-name">{labels[0].name}</span>
@@ -95,6 +97,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
   const { files } = status
   const first = files.length ? 1 : 0
   const [file, setFile] = useState<string>()
+  const [cardHeight, setCardHeight] = useState(CARD)
 
   const selectedRow = selected ? commits.findIndex(c => c.id === selected) : -1
   const openIndex = selectedRow === -1 ? -1 : selectedRow + first
@@ -125,7 +128,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
   const virtual = useVirtualizer({
     count: commits.length + first,
     getScrollElement: () => scroller.current,
-    estimateSize: i => (i === openIndex ? CARD : ROW),
+    estimateSize: i => (i === openIndex ? cardHeight : ROW),
     // Enough for the rows that slide in or out of view when a card opens or closes.
     overscan: 14,
     paddingStart: 14,
@@ -142,11 +145,17 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
     // Only when a card opens or closes, not when new commits move it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected])
+  useLayoutEffect(() => {
+    virtual.measure()
+    // The card got its real height: keep all of it in view.
+    if (openIndex !== -1) virtual.scrollToIndex(openIndex, { align: "auto", behavior: "smooth" })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardHeight])
   useLayoutEffect(() => virtual.measure(), [virtual, openIndex])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !selected || document.querySelector("dialog, .menu")) return
+      if (e.key !== "Escape" || !selected || document.querySelector("[role=dialog], [role=menu]")) return
       if (file) setFile(undefined)
       else onSelect(undefined)
     }
@@ -200,13 +209,14 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
                 <Graph row={graph.rows[i]} lanes={lanes} />
                 <div className="cell">
                   <div className="summary" onClick={() => toggle(c.id)}>
-                    <Labels labels={labelsFor(refsOf.get(c.id) ?? [], status.branch)} />
+                    {/* The toolbar names the current branch; say where it is only if that is not the top. */}
+                    <Labels labels={labelsFor(refsOf.get(c.id) ?? [], status.branch).filter(l => !l.head || i > 0)} />
                     <span className="message">{c.stash && <i>stash </i>}{subject}<small>{body.replace(/\s+/g, " ")}</small></span>
                     <Avatar name={c.author} />
-                    <span className="time" title={new Date(c.time * 1000).toLocaleString()}>{time}</span>
+                    <span className="time" data-tip={new Date(c.time * 1000).toLocaleString()}>{time}</span>
                   </div>
                   {(open || c.id === closing) && (
-                    <CommitCard repo={repo} commit={c} leaving={!open} onClose={() => toggle(c.id)} onFile={setFile} />
+                    <CommitCard repo={repo} commit={c} leaving={!open} onClose={() => toggle(c.id)} onFile={setFile} onHeight={setCardHeight} />
                   )}
                 </div>
               </div>
@@ -234,37 +244,49 @@ function CommitHeader({ commit }: { commit: Commit }) {
     <p className="meta">
       <Avatar name={commit.author} />
       <span>
-        {new Date(commit.time * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} by <b title={commit.email}>{commit.author}</b>
+        {new Date(commit.time * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} by <b data-tip={commit.email}>{commit.author}</b>
       </span>
-      <button className="sha" title="Copy the full hash" onClick={() => {
+      <button className="sha" data-tip="Copy the full hash" onClick={() => {
         void navigator.clipboard.writeText(commit.id).then(() => toast("Hash copied"))
       }}>{commit.id.slice(0, 7)}</button>
     </p>
   )
 }
 
-function CommitCard({ repo, commit, leaving, onClose, onFile }: {
+function CommitCard({ repo, commit, leaving, onClose, onFile, onHeight }: {
   repo: Repo
   commit: Commit
   leaving: boolean
   onClose: () => void
   onFile: (path: string) => void
+  onHeight: (height: number) => void
 }) {
   const { data: files, error } = useFiles(repo, commit)
+  const head = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (leaving) return
+    const measure = () => onHeight(Math.min(CARD, head.current!.offsetHeight + body.current!.offsetHeight + CARD_SPACE))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(head.current!)
+    observer.observe(body.current!)
+    return () => observer.disconnect()
+  }, [leaving, onHeight])
   return (
     <div className={`card ${leaving ? "leaving" : ""}`} inert={leaving}>
       <div className="card-buttons">
-        {!!files?.length && <button className="icon" title="Show the changes" onClick={() => onFile(files[0].path)}><Icon name="expand" size={16} /></button>}
-        <button className="icon" title="Close (Esc)" onClick={onClose}><Icon name="close" size={16} /></button>
+        {!!files?.length && <button className="icon" data-tip="Show the changes" aria-label="Show the changes" onClick={() => onFile(files[0].path)}><Icon name="expand" size={16} /></button>}
+        <button className="icon" data-tip="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
-      <CommitHeader commit={commit} />
-      <div className="card-scroll">
+      <div ref={head} className="card-head"><CommitHeader commit={commit} /></div>
+      <div className="card-scroll"><div ref={body} className="card-content">
         <pre>{commit.message.trim()}</pre>
         {error && <p className="error-text">{errorText(error)}</p>}
         {!files && !error && <p className="hint">Loading files…</p>}
         {files?.length === 0 && <p className="hint">This commit changes no files</p>}
         {files && <FileList files={files} onSelect={f => onFile(f.path)} />}
-      </div>
+      </div></div>
     </div>
   )
 }
@@ -279,18 +301,15 @@ function CommitFiles({ repo, commit, file, onFile, onClose }: {
   const { data: files } = useFiles(repo, commit)
   const current = files?.find(f => f.path === file)
   return (
-    <div className="split full">
-      <div className="side">
+    <Split className="full" path={file} side={<>
         <div className="detail-head">
-          <div className="card-buttons"><button className="icon" title="Back to the commits (Esc)" onClick={onClose}><Icon name="close" size={16} /></button></div>
+          <div className="card-buttons"><button className="icon" data-tip="Back to the commits (Esc)" aria-label="Back to the commits" onClick={onClose}><Icon name="close" size={16} /></button></div>
           <CommitHeader commit={commit} />
           <pre>{commit.message.trim()}</pre>
         </div>
         {files && <FileList files={files} selected={file} onSelect={f => onFile(f.path)} />}
-      </div>
-      <div className="main">
-        {current && <><div className="path">{current.path}</div><CommitDiff repo={repo} commit={commit.id} file={current} /></>}
-      </div>
-    </div>
+      </>}>
+      {current && <CommitDiff repo={repo} commit={commit.id} file={current} />}
+    </Split>
   )
 }

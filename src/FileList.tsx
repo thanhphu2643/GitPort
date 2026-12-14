@@ -13,7 +13,7 @@ export function FileList({ files, selected, onSelect, before }: {
       {files.map(f => {
         const cut = f.path.lastIndexOf("/") + 1
         return (
-          <div key={f.path} className={`file ${f.path === selected ? "selected" : ""}`} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
+          <div key={f.path} className={`file ${f.path === selected ? "selected" : ""}`} data-tip={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
             {before?.(f)}
             <button className="file-button" onClick={() => onSelect(f)}>
               <span className={`type type-${f.kind}`}>{f.kind}</span>

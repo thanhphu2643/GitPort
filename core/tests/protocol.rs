@@ -197,6 +197,13 @@ fn branches_clones_and_new_repos() {
     core.ask(json!({"id": 18, "do": "restore_branches", "repo": cloned, "branches": tips})).unwrap();
     assert_eq!(core.ask(json!({"id": 19, "do": "branches", "repo": cloned})).unwrap()[1]["local"], before[1]["local"]);
 
+    // The main branch stays, also when another one is open.
+    core.ask(json!({"id": 20, "do": "switch", "repo": cloned, "branch": before[1]["name"], "create": false})).unwrap();
+    let main = before[0]["local"].clone();
+    assert_eq!((&before[0]["main"], &before[1]["main"]), (&json!(true), &json!(false)));
+    assert!(core.ask(json!({"id": 21, "do": "delete_branches", "repo": cloned, "branches": [main]})).unwrap_err().contains("main branch"));
+    assert!(core.ask(json!({"id": 22, "do": "branches", "repo": cloned})).unwrap().as_array().unwrap().iter().any(|b| b["local"] == main));
+
     let found = core.ask(json!({"id": 11, "do": "find_repos", "root": "~"})).unwrap();
     assert_eq!(found.as_array().unwrap().len(), 2);
 }

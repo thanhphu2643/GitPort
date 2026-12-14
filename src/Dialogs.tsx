@@ -1,15 +1,17 @@
+import { Dialog as Base } from "@base-ui/react/dialog"
 import { open } from "@tauri-apps/plugin-dialog"
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { api, LOCAL, type Host, type Repo } from "./api"
 import { errorText, shortPath } from "./util"
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => ref.current?.showModal(), [])
   return (
-    <dialog ref={ref} onClose={onClose} onClick={e => e.target === ref.current && onClose()}>
-      <div className="dialog-body"><h2>{title}</h2>{children}</div>
-    </dialog>
+    <Base.Root open onOpenChange={open => !open && onClose()}>
+      <Base.Portal>
+        <Base.Backdrop className="dialog-backdrop" />
+        <Base.Popup className="dialog"><Base.Title>{title}</Base.Title>{children}</Base.Popup>
+      </Base.Portal>
+    </Base.Root>
   )
 }
 

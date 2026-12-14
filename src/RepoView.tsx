@@ -48,15 +48,15 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         <div className="crumbs" data-tauri-drag-region>
           {repoMenu}
           <span className="slash">/</span>
-          <button className="crumb branch-button" title="Branches" aria-pressed={view === "branches"} disabled={!data} onClick={() => setView(view === "branches" ? "commits" : "branches")}>
+          <button className="crumb branch-button" data-tip="Branches" aria-pressed={view === "branches"} disabled={!data} onClick={() => setView(view === "branches" ? "commits" : "branches")}>
             <Icon name="branch" size={14} />
             <span>{!data ? "…" : data.branch ?? `detached at ${data.head?.slice(0, 7)}`}</span>
           </button>
         </div>
         <div className="tabs" role="tablist">
           {TABS.map((v, i) => (
-            <button key={v} role="tab" aria-selected={view === v} className="tab" title={`${isMac ? "⌘" : "Ctrl+"}${i + 1}`} onClick={() => setView(v)}>
-              <Icon name={v} size={16} />{v[0].toUpperCase() + v.slice(1)}
+            <button key={v} role="tab" aria-selected={view === v} className="tab" data-tip={`${isMac ? "⌘" : "Ctrl+"}${i + 1}`} onClick={() => setView(v)}>
+              <Icon name={v} size={15} />{v[0].toUpperCase() + v.slice(1)}
               {v === "changes" && changes > 0 && <em key={changes} className="pop">{changes}</em>}
             </button>
           ))}
@@ -68,7 +68,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
           <button className={action.name === "Push" ? "busy-up" : ""} disabled={blocked || detached} onClick={() => action.run({ name: "Push", run: () => git.push(repo) })}>
             <Icon name="push" size={15} />Push{!!data?.ahead && <em key={data.ahead} className="pop">{data.ahead}</em>}
           </button>
-          <button className={action.name === "Fetch" ? "busy-spin" : ""} title="Fetch from all remotes" aria-label="Fetch" disabled={blocked} onClick={() => action.run({ name: "Fetch", run: () => git.fetch(repo) })}>
+          <button className={action.name === "Fetch" ? "busy-spin" : ""} data-tip="Fetch from all remotes" aria-label="Fetch" disabled={blocked} onClick={() => action.run({ name: "Fetch", run: () => git.fetch(repo) })}>
             <Icon name="fetch" size={15} />
           </button>
         </div>
