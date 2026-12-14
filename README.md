@@ -26,6 +26,12 @@ Keys: ⌘1 / ⌘2 / ⌘3 views · ⌘+ / ⌘− / ⌘0 zoom · ⌘↩ commit · 
 - `src-tauri/` connects to the cores, on this Mac or over ssh, and reconnects
 - `src/` the interface
 
+## Contributing
+
+GitPort is meant to grow with the help of its community. Bug reports, ideas and pull requests
+are all welcome. [@thanhphu2643](https://github.com/thanhphu2643) reviews and merges the pull
+requests. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
+
 ## License
 
 Free for everyone to use, also at work. Not for sale: you may not sell GitPort or use its
