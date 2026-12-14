@@ -1,0 +1,123 @@
+import { invoke } from "@tauri-apps/api/core"
+
+// The answers of gitport-core, see core/src.
+
+export interface Commit {
+  id: string
+  parents: string[]
+  author: string
+  email: string
+  /** Seconds since 1970. */
+  time: number
+  message: string
+  stash?: string
+}
+
+export interface Ref {
+  kind: "branch" | "remote" | "tag"
+  /** A remote branch includes its remote: "origin/main". */
+  name: string
+  commit: string
+}
+
+export interface Log {
+  commits: Commit[]
+  refs: Ref[]
+}
+
+export interface ChangedFile {
+  path: string
+  oldPath: string | null
+  /** M, A, D, R (renamed) or U (conflict). */
+  kind: string
+  /** Only in the working tree. */
+  untracked?: boolean
+}
+
+export interface RepoStatus {
+  /** null when HEAD is detached. */
+  branch: string | null
+  head: string | null
+  upstream: string | null
+  /** Commits to push and to pull. */
+  ahead: number
+  behind: number
+  merging: boolean
+  files: ChangedFile[]
+  /** Changes when any ref moves. */
+  refsKey: string
+}
+
+export interface Diff {
+  binary: boolean
+  truncated: boolean
+  hunks: { title: string; oldStart: number; newStart: number; lines: string[] }[]
+}
+
+export interface FileMatch {
+  commit: string
+  files: string[]
+}
+
+export type Connection =
+  | { kind: "offline" | "connecting" | "connected" }
+  | { kind: "retrying" | "failed"; message: string }
+
+export interface Host {
+  id: string
+  address: string
+  repos: string[]
+  status: Connection
+  home: string
+}
+
+/** A repo on a host. Every request names both. */
+export interface Repo {
+  host: string
+  path: string
+}
+
+export const LOCAL = "local"
+
+export const api = {
+  hosts: () => invoke<Host[]>("hosts"),
+  connect: (id: string) => invoke<void>("connect", { id }),
+  disconnect: (id: string) => invoke<void>("disconnect", { id }),
+  addHost: (address: string) => invoke<string>("add_host", { address }),
+  removeHost: (id: string) => invoke<void>("remove_host", { id }),
+  setRepos: (id: string, repos: string[]) => invoke<void>("set_repos", { id, repos }),
+  findRepos: (id: string, root: string) => ask<string[]>(id, { do: "find_repos", root }),
+}
+
+async function ask<T>(id: string, request: { do: string; [key: string]: unknown }): Promise<T> {
+  return JSON.parse(await invoke<string>("ask", { id, request })) as T
+}
+
+const query = <T>(name: string) => (repo: Repo, options: object = {}) =>
+  ask<T>(repo.host, { ...options, do: name, repo: repo.path })
+
+const queries = {
+  status: query<RepoStatus>("status"),
+  log: query<Log>("log"),
+  commitFiles: query<ChangedFile[]>("commit_files"),
+  commitDiff: query<Diff>("commit_diff"),
+  workingDiff: query<Diff>("working_diff"),
+  findFiles: query<FileMatch[]>("find_files"),
+}
+
+export const loadStatus = (repo: Repo) => queries.status(repo)
+export const loadLog = (repo: Repo, limit: number) => queries.log(repo, { limit })
+export const loadCommitFiles = (repo: Repo, commit: string) => queries.commitFiles(repo, { commit })
+export const loadCommitDiff = (repo: Repo, commit: string, file: ChangedFile) => queries.commitDiff(repo, { commit, file })
+export const loadWorkingDiff = (repo: Repo, file: ChangedFile) => queries.workingDiff(repo, { file })
+export const findFiles = (repo: Repo, text: string, limit: number) => queries.findFiles(repo, { text, limit })
+
+/** These change the repo and return what git printed. */
+export const git = {
+  /** Commits exactly these files as they are on disk, whatever else is staged. */
+  commit: (repo: Repo, message: string, files: ChangedFile[]) => query<string>("commit")(repo, { message, files }),
+  switch: (repo: Repo, branch: string, create = false) => query<string>("switch")(repo, { branch, create }),
+  pull: (repo: Repo) => query<string>("pull")(repo),
+  push: (repo: Repo) => query<string>("push")(repo),
+  fetch: (repo: Repo) => query<string>("fetch")(repo),
+}
