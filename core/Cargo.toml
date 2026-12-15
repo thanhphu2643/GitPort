@@ -1,6 +1,6 @@
 [package]
 name = "gitport-core"
-version = "1.2.0"
+version = "1.3.0"
 description = "Answers GitPort's questions about git repos, over stdin and stdout"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
