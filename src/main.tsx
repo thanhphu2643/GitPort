@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@fontsource-variable/inter"
 import "@fontsource-variable/jetbrains-mono"
+import { MotionConfig, preloadFeatures } from "motion/react"
 import { createRoot } from "react-dom/client"
 import { App } from "./App"
 import "./style.css"
@@ -12,8 +13,12 @@ const client = new QueryClient({
 })
 
 document.documentElement.classList.toggle("mac", isMac)
+// Motion loads its animation code on demand; fetch it now so the first transition is not skipped.
+void preloadFeatures()
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={client}>
-    <App />
+    <MotionConfig reducedMotion="user">
+      <App />
+    </MotionConfig>
   </QueryClientProvider>,
 )

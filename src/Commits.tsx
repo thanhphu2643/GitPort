@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
+import { AnimatePresence, motion } from "motion/react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { loadCommitFiles, type Commit, type Ref, type Repo, type RepoStatus } from "./api"
 import { CommitMenu } from "./CommitMenu"
@@ -8,6 +9,7 @@ import { FileList } from "./FileList"
 import { layoutGraph, type GraphRow } from "./graph"
 import { repoKey, useToast } from "./hooks"
 import { Icon } from "./icons"
+import { CLOSE, OPEN } from "./motion"
 import { Split } from "./Split"
 import { colorFor, countKinds, errorText, initials, pastel, timeAgo } from "./util"
 
@@ -16,7 +18,7 @@ const CARD = 420 // the most; less when the content is short
 const CARD_SPACE = 40 // around the content of a card: margins, border and padding
 const LANE = 14
 const MAX_LANES = 12
-const ANIMATION = 240 // --slow in style.css
+const ANIMATION = 220 // --open in style.css
 
 export function Avatar({ name }: { name: string }) {
   return <span className="avatar" style={{ background: pastel(colorFor(name)) }} data-tip={name}>{initials(name)}</span>
@@ -192,7 +194,8 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
 
   return (
     <div className="commits">
-      <div className={`commit-list ${file && commit ? "behind" : ""}`} ref={scroller}>
+      {/* Rows close faster than they open. */}
+      <div className={`commit-list ${file && commit ? "behind" : ""} ${selected ? "" : "folding"}`} ref={scroller}>
         <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
           {items.map(item => {
             const style = { transform: `translateY(${item.start}px)`, height: item.size }
@@ -245,9 +248,9 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
           })}
         </div>
       </div>
-      {file && commit && (
-        <CommitFiles repo={repo} status={status} onShowAuthor={onShowAuthor} commit={commit} file={file} onFile={setFile} onClose={() => setFile(undefined)} />
-      )}
+      <AnimatePresence>{file && commit && (
+        <CommitFiles key="files" repo={repo} status={status} onShowAuthor={onShowAuthor} commit={commit} file={file} onFile={setFile} onClose={() => setFile(undefined)} />
+      )}</AnimatePresence>
     </div>
   )
 }
@@ -299,7 +302,8 @@ function CommitCard({ repo, status, onShowAuthor, commit, leaving, onClose, onFi
     return () => observer.disconnect()
   }, [leaving, onHeight])
   return (
-    <div className={`card ${leaving ? "leaving" : ""}`} inert={leaving}>
+    <motion.div className="card" inert={leaving}
+      initial={{ opacity: 0, y: -6 }} animate={leaving ? { opacity: 0, y: 0 } : { opacity: 1, y: 0 }} transition={leaving ? CLOSE : OPEN}>
       <div className="card-buttons">
         <CommitMenu repo={repo} commit={commit} status={status} onShowAuthor={onShowAuthor} />
         {!!files?.length && <button className="icon" data-tip="Show the changes" aria-label="Show the changes" onClick={() => onFile(files[0].path)}><Icon name="expand" size={16} /></button>}
@@ -313,7 +317,7 @@ function CommitCard({ repo, status, onShowAuthor, commit, leaving, onClose, onFi
         {files?.length === 0 && <p className="hint">This commit changes no files</p>}
         {files && <FileList files={files} onSelect={f => onFile(f.path)} />}
       </div></div>
-    </div>
+    </motion.div>
   )
 }
 
@@ -329,7 +333,8 @@ function CommitFiles({ repo, status, onShowAuthor, commit, file, onFile, onClose
   const { data: files } = useFiles(repo, commit)
   const current = files?.find(f => f.path === file)
   return (
-    <Split className="full" path={file} side={<>
+    <motion.div className="full" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: OPEN }} exit={{ opacity: 0, y: 6, transition: CLOSE }}>
+    <Split path={file} side={<>
         <div className="detail-head">
           <div className="card-buttons"><CommitMenu repo={repo} commit={commit} status={status} onShowAuthor={onShowAuthor} /><button className="icon" data-tip="Back to the commits (Esc)" aria-label="Back to the commits" onClick={onClose}><Icon name="close" size={16} /></button></div>
           <CommitHeader commit={commit} />
@@ -339,5 +344,6 @@ function CommitFiles({ repo, status, onShowAuthor, commit, file, onFile, onClose
       </>}>
       {current && <CommitDiff repo={repo} commit={commit.id} file={current} />}
     </Split>
+    </motion.div>
   )
 }

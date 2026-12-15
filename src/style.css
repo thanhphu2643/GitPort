@@ -5,7 +5,8 @@
   --line: #353945; --edge: #454a58; --hover: #2c303a; --select: #363b48;
   --text: #f5f6fa; --dim: #b4b9c7; --faint: #8d93a3;
   --accent: #4fd6c0; --on-accent: #052a24; --red: #ff8a80; --yellow: #ffd166; --green: #8be39b;
-  --slow: .24s cubic-bezier(.2, .8, .2, 1); --fast: .15s ease;
+  --ease: cubic-bezier(.22, 1, .36, 1); --open: .22s var(--ease); --close: .14s var(--ease);
+  --slow: var(--open); --fast: .15s ease;
   --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   --shadow: 0 1px 2px #0004, 0 12px 32px #0006;
   font: 14px/1.45 "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -111,7 +112,10 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: #ffffff0a; }
 .tab { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: 6px; color: var(--dim); font-size: 13px; font-weight: 500; }
 .tab:hover { color: var(--text); }
-.tab[aria-selected=true] { color: var(--text); background: #414757; box-shadow: 0 1px 2px #0004; }
+.tab { position: relative; isolation: isolate; }
+.tab[aria-selected=true] { color: var(--text); }
+/* Slides from tab to tab: Motion moves it with a transform. */
+.tab-pill { position: absolute; inset: 0; z-index: -1; border-radius: 6px; background: #414757; box-shadow: 0 1px 2px #0004; }
 .actions { justify-self: end; display: flex; border: 1px solid var(--line); border-radius: 8px; background: #ffffff05; overflow: hidden; }
 .actions button { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; font-size: 13px; font-weight: 500; }
 .actions button + button { border-left: 1px solid var(--line); }
@@ -133,7 +137,8 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .row-menu { display: flex; opacity: 0; transition: opacity var(--fast); }
 .summary:hover .row-menu, .row-menu:focus-within, .row-menu:has([data-popup-open]) { opacity: 1; }
 .row-menu .icon { width: 26px; height: 26px; }
-.commit-row { transition: transform var(--slow), height var(--slow); will-change: transform; }
+.commit-row { transition: transform var(--open), height var(--open); }
+.folding .commit-row { transition-duration: .14s; }
 .commit-list { transition: opacity var(--fast); overflow-anchor: none; }
 .commit-list.behind { opacity: 0; pointer-events: none; }
 .labels { display: flex; gap: 5px; min-width: 0; max-width: 40%; flex: none; }
@@ -145,9 +150,7 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .summary { height: 36px; display: flex; align-items: center; gap: 10px; border-radius: 8px; padding: 0 8px; transition: background var(--fast), opacity var(--fast); }
 .open .summary { opacity: 0; }
 .summary:hover { background: var(--hover); }
-.card { position: absolute; inset: 8px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden; animation: card-in .12s ease; }
-.card.leaving { opacity: 0; transition: opacity .18s ease .06s; box-shadow: none; }
-@keyframes card-in { from { opacity: 0; } }
+.card { position: absolute; inset: 8px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden; }
 .card .meta, .detail-head .meta { font-size: 13px; padding-right: 90px; margin-bottom: 10px; }
 .card .avatar { width: 30px; height: 30px; font-size: 11px; }
 .card-head, .card-content { display: flow-root; flex: none; }
@@ -196,7 +199,7 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 
 /* Files and diffs */
 .split { flex: 1; min-height: 0; display: flex; }
-.full { position: absolute; inset: 0; z-index: 2; background: var(--bg); animation: fade .15s ease; }
+.full { position: absolute; inset: 0; z-index: 2; background: var(--bg); display: flex; }
 .side { flex: none; max-width: calc(100% - 260px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: #1e2129; }
 .split-border { position: relative; flex: none; width: 1px; background: var(--line); }
 /* At the left edge the border of the sidebar is in the same place. */
@@ -284,7 +287,8 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .hljs-type, .hljs-built_in, .hljs-selector-class { color: #ffd479; }
 .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-property { color: #89ddff; }
 
-/* Motion: 240 ms ease-out for things that move, 150 ms for feedback */
+/* Motion: only transform and opacity move. 220 ms to open, 140 ms to close, 150 ms for feedback.
+   Views, tabs, cards and overlays are animated with Motion; the rest here. */
 button, .repo, .file, .toast { transition: background var(--fast), color var(--fast), opacity var(--fast); }
 .actions svg, .icon svg { transition: transform var(--fast); }
 .primary:disabled { background: var(--select); color: var(--dim); opacity: .8; }
@@ -292,11 +296,10 @@ button, .repo, .file, .toast { transition: background var(--fast), color var(--f
 .primary { transition: filter var(--fast), transform var(--fast); }
 .primary:hover:enabled { filter: brightness(1.12); }
 .primary:active:enabled { transform: scale(.985); }
-.content { animation: fade .12s ease; }
 .diff { animation: fade .12s ease; }
-.dialog { animation: dialog-in .2s ease; }
+.dialog { animation: dialog-in var(--open); }
 .dialog-backdrop { animation: fade .2s ease; }
-.toast { animation: toast-in var(--slow); }
+.toast { animation: toast-in var(--open); }
 .pop { animation: pop var(--slow); }
 .fresh .cell { animation: fresh .5s ease; }
 .fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--slow), opacity var(--slow); }
@@ -315,6 +318,36 @@ button, .repo, .file, .toast { transition: background var(--fast), color var(--f
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes nudge { to { transform: translateY(var(--by)); } }
 @keyframes hud { 0%, 65% { opacity: 1; } to { opacity: 0; } }
+/* Liquid glass: soft light behind the window, and see-through layers with a lit edge on top of it.
+   Only small floating things blur what is behind them; large areas are just see-through, to keep moving smooth. */
+:root {
+  --ambient: radial-gradient(1100px 700px at 88% -12%, #4fd6c01c, transparent 62%),
+    radial-gradient(900px 640px at -8% 112%, #8c7bff1a, transparent 60%),
+    radial-gradient(700px 500px at 45% 55%, #3b82f60a, transparent 70%), var(--bg);
+  --glass: linear-gradient(135deg, #ffffff1c 0%, #ffffff08 38%, #ffffff03 62%, #ffffff0c 100%), #2b2f3ab8;
+  --glass-edge: inset 0 1px 0 #ffffff30, inset 0 0 0 1px #ffffff12, inset 0 -1px 1px #0000003d;
+  --glass-blur: blur(22px) saturate(180%);
+}
+body, .full { background: var(--ambient); background-attachment: fixed; }
+.toolbar { background: linear-gradient(180deg, #ffffff07, #ffffff02); border-bottom-color: #ffffff12; }
+.sidebar { background: #15171ccc; border-right-color: #ffffff10; box-shadow: inset -1px 0 0 #ffffff06; }
+.side { background: #1a1d24b3; }
+.menu, .toast, .dialog {
+  background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border-color: #ffffff1f; box-shadow: var(--glass-edge), var(--shadow);
+}
+.dialog { box-shadow: var(--glass-edge), 0 24px 64px #000a; }
+.dialog-backdrop { background: #0a0c1270; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.menu-item[data-highlighted], .menu-item[data-popup-open] { background: #ffffff17; box-shadow: inset 0 1px 0 #ffffff14; }
+.tabs { background: #ffffff08; box-shadow: inset 0 1px 2px #0000004d, inset 0 0 0 1px #ffffff0d; }
+.tab-pill {
+  background: linear-gradient(180deg, #ffffff2e, #ffffff10 55%, #ffffff18);
+  box-shadow: inset 0 1px 0 #ffffff4d, inset 0 0 0 1px #ffffff1c, inset 0 -1px 1px #0000004d, 0 2px 8px #0000004d;
+}
+.actions { background: linear-gradient(180deg, #ffffff10, #ffffff04); border-color: #ffffff1a; box-shadow: inset 0 1px 0 #ffffff1f, 0 1px 3px #0003; }
+.actions button + button { border-left-color: #ffffff12; }
+.card { background: linear-gradient(135deg, #ffffff12 0%, #ffffff05 40%, #ffffff02 70%, #ffffff08 100%), #272a34e6; border-color: #ffffff1a; box-shadow: var(--glass-edge), var(--shadow); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }

@@ -1,3 +1,4 @@
+import { motion } from "motion/react"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { git, type Diverged, type Host, type Log, type Repo } from "./api"
 import { Branches } from "./Branches"
@@ -6,11 +7,14 @@ import { Commits } from "./Commits"
 import { DivergedDialog } from "./Dialogs"
 import { useAction, useCommits, useStatus } from "./hooks"
 import { Icon } from "./icons"
+import { OPEN, SPRING } from "./motion"
 import { Search } from "./Search"
 import { errorText, hasCommandKey, isMac } from "./util"
 
 type View = "branches" | "changes" | "commits" | "search"
 const TABS = ["changes", "commits", "search"] as const
+// Left to right as in the toolbar: a new view comes in from the side it lies on.
+const ORDER: View[] = ["branches", ...TABS]
 const PAGE = 1000
 const AUTO_FETCH = 5 * 60_000
 const EMPTY: Log = { commits: [], refs: [] }
@@ -19,6 +23,9 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
   const online = host.status.kind === "connected"
   const [view, setView] = useState<View>("commits")
   const viewRef = useRef(view)
+  const side = Math.sign(ORDER.indexOf(view) - ORDER.indexOf(viewRef.current))
+  const from = useRef(0)
+  if (side) from.current = side
   viewRef.current = view
   const [count, setCount] = useState(PAGE)
   const [commitId, setCommitId] = useState<string>()
@@ -86,6 +93,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         <div className="tabs" role="tablist">
           {TABS.map((v, i) => (
             <button key={v} role="tab" aria-selected={view === v} className="tab" data-tip={`${isMac ? "⌘" : "Ctrl+"}${i + 1}`} onClick={() => setView(v)}>
+              {view === v && <motion.span className="tab-pill" layoutId={`tab-pill ${repo.host} ${repo.path}`} transition={SPRING} />}
               <Icon name={v} size={15} />{v[0].toUpperCase() + v.slice(1)}
               {v === "changes" && changes > 0 && <em key={changes} className="pop">{changes}</em>}
             </button>
@@ -109,7 +117,8 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         action.run({ name: how === "merge" ? "Merge" : how === "rebase" ? "Rebase" : `Use ${diverged.upstream}`, run: () => git.reconcile(repo, how) })
       }} />}
       {!online && data && <div className="banner">Not connected. Showing what was loaded last.</div>}
-      <div className="content" key={data ? view : "none"}>
+      <motion.div className="content" key={data ? view : "none"}
+        initial={{ opacity: 0, x: from.current * 8 }} animate={{ opacity: 1, x: 0 }} transition={OPEN}>
         {error && !data ? <div className="empty error-text">{errorText(error)}</div>
           : !data ? <div className="empty">{online ? "Loading…" : "Not connected"}</div>
           : view === "branches" ? <Branches repo={repo} status={data} blocked={blocked} />
@@ -121,7 +130,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
           : <Commits repo={repo} status={data} commits={list} refs={refs} count={count} onMore={more}
               selected={commitId} onSelect={setCommitId} onShowChanges={() => setView("changes")}
               onShowAuthor={author => { setSearchText(author); setView("search") }} />}
-      </div>
+      </motion.div>
     </>
   )
 }
