@@ -79,6 +79,19 @@ export interface Branch {
   time: number
 }
 
+/** Both sides have commits that the other does not. */
+export interface Diverged {
+  branch: string
+  upstream: string
+  /** Commits that only the branch or only its upstream has. */
+  ahead: number
+  behind: number
+  /** How many of `ahead` the upstream has too, with another id. */
+  copies: number
+  /** The branch that "take" keeps the local version in. */
+  backup: string
+}
+
 export interface FileMatch {
   commit: string
   files: string[]
@@ -150,7 +163,9 @@ export const git = {
   /** Local branches only, merged or not. */
   deleteBranches: (repo: Repo, branches: Tip[]) => query<string>("delete_branches")(repo, { branches }),
   restoreBranches: (repo: Repo, branches: Tip[]) => query<string>("restore_branches")(repo, { branches }),
-  pull: (repo: Repo) => query<string>("pull")(repo),
+  pull: (repo: Repo) => query<{ text: string; diverged: Diverged | null }>("pull")(repo),
+  /** After a pull that found both sides changed. "take" makes the branch the same as its upstream. */
+  reconcile: (repo: Repo, how: "merge" | "rebase" | "take") => query<string>("reconcile")(repo, { how }),
   push: (repo: Repo) => query<string>("push")(repo),
   fetch: (repo: Repo) => query<string>("fetch")(repo),
 }

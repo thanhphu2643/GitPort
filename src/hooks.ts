@@ -13,7 +13,8 @@ export interface Toast {
 
 interface Action {
   name: string
-  run: () => Promise<string>
+  /** Resolves to what git printed, or to null if there is nothing to report. */
+  run: () => Promise<string | null>
   undo?: () => Promise<string>
 }
 
@@ -78,7 +79,7 @@ export function useAction(repo: Repo) {
     mutationKey: key,
     mutationFn: (action: Action) => action.run(),
     onSuccess: (output, { name, undo }) =>
-      toast(output ? `${name}\n${output}` : `${name}: done`, false, undo && (() => mutate({ name: `Undo “${name}”`, run: undo }))),
+      output !== null && toast(output ? `${name}\n${output}` : `${name}: done`, false, undo && (() => mutate({ name: `Undo “${name}”`, run: undo }))),
     onError: (e, { name }) => toast(`${name} failed\n${errorText(e)}`, true),
     onSettled: () => client.invalidateQueries({ queryKey: repoKey(repo) }),
   })

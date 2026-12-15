@@ -25,10 +25,6 @@ pub fn switch(repo: &str, branch: &str, create: bool) -> Result<String, String> 
     act(repo, args)
 }
 
-pub fn pull(repo: &str) -> Result<String, String> {
-    act(repo, &["pull"])
-}
-
 /// The first push of a branch also sets its upstream.
 pub fn push(repo: &str) -> Result<String, String> {
     if resolve(repo, "@{upstream}").is_some() {

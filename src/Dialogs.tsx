@@ -1,7 +1,7 @@
 import { Dialog as Base } from "@base-ui/react/dialog"
 import { open } from "@tauri-apps/plugin-dialog"
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
-import { api, LOCAL, type Host, type Repo } from "./api"
+import { api, LOCAL, type Diverged, type Host, type Repo } from "./api"
 import { errorText, shortPath } from "./util"
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -40,6 +40,33 @@ export function AddHostDialog({ onClose, onAdded }: { onClose: () => void; onAdd
           <button className="primary" disabled={!address.trim()}>Connect</button>
         </div>
       </form>
+    </Dialog>
+  )
+}
+
+/** Asks how to go on after a pull that found commits on both sides. */
+export function DivergedDialog({ info, onClose, onChoose }: { info: Diverged; onClose: () => void; onChoose: (how: "merge" | "rebase" | "take") => void }) {
+  const { branch, upstream, ahead, behind, copies, backup } = info
+  const count = (n: number) => `${n} ${n === 1 ? "commit" : "commits"}`
+  const rewritten = copies * 2 > ahead
+  const take = { how: "take", title: `Use ${upstream}`, text: `Your version stays in a new branch, ${backup}.` } as const
+  const join = [
+    { how: "merge", title: "Merge", text: "Keep both sides as they are and join them with a merge commit." },
+    { how: "rebase", title: "Rebase", text: `Put your ${count(ahead)} on top of ${upstream}, with new ids.` },
+  ] as const
+  return (
+    <Dialog title={`${branch} and ${upstream} have diverged`} onClose={onClose}>
+      <p className="hint">{count(ahead)} {ahead === 1 ? "is" : "are"} only here, and {count(behind)} {behind === 1 ? "is" : "are"} only on {upstream}. Nothing has been pulled yet.</p>
+      {rewritten && <p className="warning">
+        {ahead === 1 ? "Your commit is" : `${copies === ahead ? "All" : copies} of your ${count(ahead)} are`} also on {upstream} with other ids, so its
+        history was probably rewritten. Merging and then pushing would bring the old history back.
+      </p>}
+      <div className="choices">
+        {(rewritten ? [take, ...join] : [...join, take]).map(({ how, title, text }, i) => (
+          <button key={how} autoFocus={!i} onClick={() => onChoose(how)}><b>{title}{!i && rewritten && <em>Recommended</em>}</b>{text}</button>
+        ))}
+      </div>
+      <div className="buttons"><button onClick={onClose}>Cancel</button></div>
     </Dialog>
   )
 }

@@ -9,6 +9,7 @@ mod branches;
 mod diff;
 mod git;
 mod log;
+mod pull;
 mod repos;
 mod status;
 
@@ -40,6 +41,8 @@ enum Request {
     DeleteBranches { repo: String, branches: Vec<branches::Tip> },
     RestoreBranches { repo: String, branches: Vec<branches::Tip> },
     Pull { repo: String },
+    /// After a pull that could not go on.
+    Reconcile { repo: String, how: pull::Reconcile },
     Push { repo: String },
     Fetch { repo: String },
     /// These two answer with the path of the new repo.
@@ -76,7 +79,8 @@ fn answer(request: Request) -> Answer {
         Request::Switch { repo, branch, create } => json(actions::switch(&repo, &branch, create)?),
         Request::DeleteBranches { repo, branches } => json(branches::delete(&repo, &branches)?),
         Request::RestoreBranches { repo, branches } => json(branches::restore(&repo, &branches)?),
-        Request::Pull { repo } => json(actions::pull(&repo)?),
+        Request::Pull { repo } => json(pull::pull(&repo)?),
+        Request::Reconcile { repo, how } => json(pull::reconcile(&repo, how)?),
         Request::Push { repo } => json(actions::push(&repo)?),
         Request::Fetch { repo } => json(actions::fetch(&repo)?),
         Request::Clone { url, folder } => json(repos::clone(&url, &folder)?),

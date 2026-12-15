@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { git, type Host, type Log, type Repo } from "./api"
+import { git, type Diverged, type Host, type Log, type Repo } from "./api"
 import { Branches } from "./Branches"
 import { Changes } from "./Changes"
 import { Commits } from "./Commits"
+import { DivergedDialog } from "./Dialogs"
 import { useAction, useCommits, useStatus } from "./hooks"
 import { Icon } from "./icons"
 import { Search } from "./Search"
@@ -18,10 +19,17 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
   const [view, setView] = useState<View>("commits")
   const [count, setCount] = useState(PAGE)
   const [commitId, setCommitId] = useState<string>()
+  const [diverged, setDiverged] = useState<Diverged | null>(null)
   const status = useStatus(repo, online, true)
   const commits = useCommits(repo, count, status.data)
   const action = useAction(repo)
   const more = useCallback(() => setCount(c => c + PAGE), [])
+
+  const pull = async () => {
+    const { text, diverged } = await git.pull(repo)
+    setDiverged(diverged)
+    return diverged ? null : text
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -62,7 +70,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
           ))}
         </div>
         <div className="actions">
-          <button className={action.name === "Pull" ? "busy-down" : ""} disabled={blocked} onClick={() => action.run({ name: "Pull", run: () => git.pull(repo) })}>
+          <button className={action.name === "Pull" ? "busy-down" : ""} disabled={blocked} onClick={() => action.run({ name: "Pull", run: pull })}>
             <Icon name="pull" size={15} />Pull{!!data?.behind && <em key={data.behind} className="pop">{data.behind}</em>}
           </button>
           <button className={action.name === "Push" ? "busy-up" : ""} disabled={blocked || detached} onClick={() => action.run({ name: "Push", run: () => git.push(repo) })}>
@@ -74,6 +82,10 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         </div>
         {action.running && <div className="progress" />}
       </header>
+      {diverged && <DivergedDialog info={diverged} onClose={() => setDiverged(null)} onChoose={how => {
+        setDiverged(null)
+        action.run({ name: how === "merge" ? "Merge" : how === "rebase" ? "Rebase" : `Use ${diverged.upstream}`, run: () => git.reconcile(repo, how) })
+      }} />}
       {!online && data && <div className="banner">Not connected. Showing what was loaded last.</div>}
       <div className="content" key={data ? view : "none"}>
         {error && !data ? <div className="empty error-text">{errorText(error)}</div>

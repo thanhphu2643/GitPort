@@ -22,7 +22,7 @@ only ssh and git.
 - **Local and remote repos in one list**, with the number of changed files and of commits to push and pull
 - **Commit graph** with branches, tags and stashes; a click opens a commit in place
 - **Diffs** with syntax colours, for commits and for uncommitted changes, with a file list you can resize or hide
-- **Commit** only the files you pick, **pull**, **push** and **fetch**
+- **Commit** only the files you pick, **pull**, **push** and **fetch**; when both sides have new commits, choose to merge, rebase or take the remote version, with a warning if its history was rewritten
 - **Branches**: how far each is ahead or behind, switch, create, delete with undo, and a cleanup of local branches whose remote is gone
 - **Search** messages, authors, hashes, branches and file names
 - **Clone and create** repos, also on a server

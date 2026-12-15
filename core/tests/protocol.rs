@@ -209,6 +209,74 @@ fn branches_clones_and_new_repos() {
 }
 
 #[test]
+fn a_pull_when_both_sides_have_commits() {
+    let mut core = Core::start("diverged");
+    core.git(&core.dir, &["init", "-q", "--bare", "origin.git"]);
+    let (a, b) = (core.dir.join("a"), core.dir.join("b"));
+    let commit = |core: &Core, repo: &Path, file: &str, text: &str| {
+        fs::write(repo.join(file), text).unwrap();
+        core.git(repo, &["add", "."]);
+        core.git(repo, &["commit", "-qm", &format!("{file} {text}")]);
+    };
+    core.git(&core.dir, &["clone", "-q", "origin.git", "a"]);
+    commit(&core, &a, "base", "1");
+    commit(&core, &a, "base", "2");
+    core.git(&a, &["push", "-q", "origin", "main"]);
+    core.git(&core.dir, &["clone", "-q", "origin.git", "b"]);
+    let id = |repo: &Path, name: &str| {
+        let out = Command::new("git").current_dir(repo).args(["rev-parse", name]).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+
+    commit(&core, &a, "theirs", "1");
+    core.git(&a, &["push", "-q", "origin", "main"]);
+    commit(&core, &b, "ours", "1");
+    let start = id(&b, "HEAD");
+    let pulled = core.ask(json!({"id": 1, "do": "pull", "repo": b})).unwrap();
+    assert_eq!(pulled["diverged"], json!({"branch": "main", "upstream": "origin/main", "ahead": 1, "behind": 1, "copies": 0, "backup": "main-old"}));
+    assert_eq!(id(&b, "HEAD"), start);
+
+    core.ask(json!({"id": 2, "do": "reconcile", "repo": b, "how": "merge"})).unwrap();
+    assert_eq!((id(&b, "HEAD^1"), id(&b, "HEAD^2")), (start.clone(), id(&b, "origin/main")));
+    core.git(&b, &["reset", "-q", "--hard", &start]);
+    core.ask(json!({"id": 3, "do": "reconcile", "repo": b, "how": "rebase"})).unwrap();
+    assert_eq!(id(&b, "HEAD^"), id(&b, "origin/main"));
+    core.git(&b, &["reset", "-q", "--hard", &start]);
+
+    // A conflict leaves everything as it was, also changes that are not committed.
+    commit(&core, &b, "theirs", "other");
+    let conflicting = id(&b, "HEAD");
+    fs::write(b.join("base"), "unsaved").unwrap();
+    let e = core.ask(json!({"id": 4, "do": "reconcile", "repo": b, "how": "merge"})).unwrap_err();
+    assert!(e.contains("nothing was changed") && e.ends_with("theirs"), "{e}");
+    assert!(core.ask(json!({"id": 5, "do": "reconcile", "repo": b, "how": "rebase"})).is_err());
+    assert_eq!((id(&b, "HEAD"), fs::read_to_string(b.join("base")).unwrap()), (conflicting.clone(), "unsaved".to_string()));
+    core.git(&b, &["restore", "base"]);
+    assert!(core.ask(json!({"id": 6, "do": "reconcile", "repo": b, "how": "rebase"})).unwrap_err().contains("nothing was changed"));
+    let status = core.ask(json!({"id": 7, "do": "status", "repo": b})).unwrap();
+    assert_eq!((&status["branch"], &status["head"], &status["files"]), (&json!("main"), &json!(conflicting), &json!([])));
+
+    // History rewritten on the remote: the same commits under other ids.
+    core.git(&a, &["pull", "-q", "--ff-only"]);
+    core.git(&b, &["reset", "-q", "--hard", "origin/main"]);
+    let old = id(&b, "HEAD");
+    core.git(&a, &["switch", "-q", "--orphan", "new"]);
+    core.git(&a, &["commit", "-q", "--allow-empty", "-m", "a new root"]);
+    core.git(&a, &["cherry-pick", &format!("{old}~2"), &format!("{old}~1"), &old]);
+    core.git(&a, &["push", "-q", "--force", "origin", "new:main"]);
+    core.git(&b, &["branch", "main-old"]);
+    core.git(&b, &["config", "pull.ff", "only"]);
+    core.git(&b, &["fetch", "-q"]);
+    let pulled = core.ask(json!({"id": 8, "do": "pull", "repo": b})).unwrap();
+    assert_eq!(pulled["diverged"], json!({"branch": "main", "upstream": "origin/main", "ahead": 3, "behind": 4, "copies": 3, "backup": "main-old-2"}));
+    let text = core.ask(json!({"id": 9, "do": "reconcile", "repo": b, "how": "take"})).unwrap();
+    assert!(text.as_str().unwrap().contains("main-old-2"));
+    assert_eq!((id(&b, "HEAD"), id(&b, "main-old-2")), (id(&b, "origin/main"), old));
+    let status = core.ask(json!({"id": 10, "do": "status", "repo": b})).unwrap();
+    assert_eq!((&status["branch"], &status["ahead"], &status["behind"]), (&json!("main"), &json!(0), &json!(0)));
+}
+
+#[test]
 fn errors_are_answered_and_closing_stdin_ends_it() {
     let mut core = Core::start("errors");
     assert!(core.ask(json!({"id": 1, "do": "status", "repo": "/nope"})).unwrap_err().contains("does not exist"));
