@@ -18,6 +18,8 @@ const EMPTY: Log = { commits: [], refs: [] }
 export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; repoMenu: ReactNode }) {
   const online = host.status.kind === "connected"
   const [view, setView] = useState<View>("commits")
+  const viewRef = useRef(view)
+  viewRef.current = view
   const [count, setCount] = useState(PAGE)
   const [commitId, setCommitId] = useState<string>()
   const [searchText, setSearchText] = useState("")
@@ -51,7 +53,13 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
       if (target) {
         e.preventDefault()
         setView(target)
+        return
       }
+      // Esc leaves Changes for the commits, as it closes a commit there. In a text field it only leaves the field.
+      if (e.key !== "Escape" || e.defaultPrevented || viewRef.current !== "changes" || document.querySelector("[role=dialog], [role=menu]")) return
+      const field = document.activeElement
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur()
+      else setView("commits")
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)

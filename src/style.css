@@ -5,7 +5,7 @@
   --line: #353945; --edge: #454a58; --hover: #2c303a; --select: #363b48;
   --text: #f5f6fa; --dim: #b4b9c7; --faint: #8d93a3;
   --accent: #4fd6c0; --on-accent: #052a24; --red: #ff8a80; --yellow: #ffd166; --green: #8be39b;
-  --slow: .3s ease; --fast: .15s ease;
+  --slow: .24s cubic-bezier(.2, .8, .2, 1); --fast: .15s ease;
   --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   --shadow: 0 1px 2px #0004, 0 12px 32px #0006;
   font: 14px/1.45 "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -39,8 +39,8 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* Reading the code of a commit gets the whole window. */
 .sidebar { transition: margin-left var(--slow), visibility var(--slow); }
 .toolbar { transition: padding-left var(--slow); }
-#root:has(.full) .sidebar { margin-left: calc(-1 * var(--width)); visibility: hidden; }
-.mac #root:has(.full) .toolbar { padding-left: calc(92px / var(--zoom, 1)); }
+#root:has(.full, .wide) .sidebar { margin-left: calc(-1 * var(--width)); visibility: hidden; }
+.mac #root:has(.full, .wide) .toolbar { padding-left: calc(92px / var(--zoom, 1)); }
 .titlebar { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 16px; }
 .app-name { font-weight: 600; color: var(--dim); pointer-events: none; }
 /* The window buttons lie on top of the page here. */
@@ -133,9 +133,9 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .row-menu { display: flex; opacity: 0; transition: opacity var(--fast); }
 .summary:hover .row-menu, .row-menu:focus-within, .row-menu:has([data-popup-open]) { opacity: 1; }
 .row-menu .icon { width: 26px; height: 26px; }
-.commit-row { transition: transform var(--slow), height var(--slow); }
-.commit-list { transition: opacity var(--slow), transform var(--slow); overflow-anchor: none; }
-.commit-list.behind { opacity: 0; transform: scale(.98); pointer-events: none; }
+.commit-row { transition: transform var(--slow), height var(--slow); will-change: transform; }
+.commit-list { transition: opacity var(--fast); overflow-anchor: none; }
+.commit-list.behind { opacity: 0; pointer-events: none; }
 .labels { display: flex; gap: 5px; min-width: 0; max-width: 40%; flex: none; }
 .label { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--color, var(--dim)) 80%, white); background: color-mix(in srgb, var(--color, var(--dim)) 17%, transparent); border-radius: 6px; padding: 0 7px; font-size: 12px; font-weight: 500; line-height: 21px; min-width: 0; flex: 0 1 auto; }
 .label + .label { flex: none; }
@@ -145,8 +145,8 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .summary { height: 36px; display: flex; align-items: center; gap: 10px; border-radius: 8px; padding: 0 8px; transition: background var(--fast), opacity var(--fast); }
 .open .summary { opacity: 0; }
 .summary:hover { background: var(--hover); }
-.card { position: absolute; inset: 8px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden; animation: card-in var(--slow); }
-.card.leaving { opacity: 0; transition: opacity var(--slow); box-shadow: none; }
+.card { position: absolute; inset: 8px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden; animation: card-in .12s ease; }
+.card.leaving { opacity: 0; transition: opacity .18s ease .06s; box-shadow: none; }
 @keyframes card-in { from { opacity: 0; } }
 .card .meta, .detail-head .meta { font-size: 13px; padding-right: 90px; margin-bottom: 10px; }
 .card .avatar { width: 30px; height: 30px; font-size: 11px; }
@@ -196,7 +196,7 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 
 /* Files and diffs */
 .split { flex: 1; min-height: 0; display: flex; }
-.full { position: absolute; inset: 0; z-index: 2; background: var(--bg); animation: rise var(--slow); }
+.full { position: absolute; inset: 0; z-index: 2; background: var(--bg); animation: fade .15s ease; }
 .side { flex: none; max-width: calc(100% - 260px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: #1e2129; }
 .split-border { position: relative; flex: none; width: 1px; background: var(--line); }
 /* At the left edge the border of the sidebar is in the same place. */
@@ -284,7 +284,7 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .hljs-type, .hljs-built_in, .hljs-selector-class { color: #ffd479; }
 .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-property { color: #89ddff; }
 
-/* Motion: 300 ms for things that move, 150 ms for feedback */
+/* Motion: 240 ms ease-out for things that move, 150 ms for feedback */
 button, .repo, .file, .toast { transition: background var(--fast), color var(--fast), opacity var(--fast); }
 .actions svg, .icon svg { transition: transform var(--fast); }
 .primary:disabled { background: var(--select); color: var(--dim); opacity: .8; }
@@ -292,8 +292,8 @@ button, .repo, .file, .toast { transition: background var(--fast), color var(--f
 .primary { transition: filter var(--fast), transform var(--fast); }
 .primary:hover:enabled { filter: brightness(1.12); }
 .primary:active:enabled { transform: scale(.985); }
-.content { animation: rise .22s ease; }
-.diff, .empty { animation: fade .18s ease; }
+.content { animation: fade .12s ease; }
+.diff { animation: fade .12s ease; }
 .dialog { animation: dialog-in .2s ease; }
 .dialog-backdrop { animation: fade .2s ease; }
 .toast { animation: toast-in var(--slow); }
@@ -307,7 +307,6 @@ button, .repo, .file, .toast { transition: background var(--fast), color var(--f
 .busy-up svg { animation: nudge .5s ease infinite alternate; --by: -4px; }
 .busy-down svg { animation: nudge .5s ease infinite alternate; --by: 4px; }
 .zoom-hud { position: fixed; left: 50%; top: 50%; translate: -50% -50%; background: #000b; border-radius: 12px; padding: 12px 22px; font-size: 22px; font-weight: 600; z-index: 30; pointer-events: none; animation: hud .9s ease forwards; }
-@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
 @keyframes toast-in { from { opacity: 0; transform: translateX(30px); } }

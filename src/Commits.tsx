@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { loadCommitFiles, type Commit, type Ref, type Repo, type RepoStatus } from "./api"
@@ -16,7 +16,7 @@ const CARD = 420 // the most; less when the content is short
 const CARD_SPACE = 40 // around the content of a card: margins, border and padding
 const LANE = 14
 const MAX_LANES = 12
-const ANIMATION = 300 // --slow in style.css
+const ANIMATION = 240 // --slow in style.css
 
 export function Avatar({ name }: { name: string }) {
   return <span className="avatar" style={{ background: pastel(colorFor(name)) }} data-tip={name}>{initials(name)}</span>
@@ -173,6 +173,12 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
     if (hasMore && last >= commits.length - 50) onMore()
   }, [hasMore, last, commits.length, onMore])
 
+  // Load the files of a commit as the pointer reaches it, so its card opens at its full height in one move.
+  const client = useQueryClient()
+  const prefetch = (id: string) => {
+    void client.prefetchQuery({ queryKey: filesKey(repo, id), queryFn: () => loadCommitFiles(repo, id), staleTime: 60_000 })
+  }
+
   const toggle = (id: string) => {
     setFile(undefined)
     onSelect(id === selected ? undefined : id)
@@ -217,7 +223,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
                 onClick={e => !(e.target as Element).closest(".cell") && collapse()}>
                 <Graph row={graph.rows[i]} lanes={lanes} />
                 <div className="cell">
-                  <div className="summary" onClick={() => toggle(c.id)}>
+                  <div className="summary" onClick={() => toggle(c.id)} onPointerEnter={() => prefetch(c.id)}>
                     {/* The toolbar names the current branch; say where it is only if that is not the top. */}
                     <Labels labels={labelsFor(refsOf.get(c.id) ?? [], status.branch).filter(l => !l.head || i > 0)} />
                     <span className="message">{c.stash && <i>stash </i>}{subject}<small>{body.replace(/\s+/g, " ")}</small></span>
@@ -246,9 +252,11 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
   )
 }
 
+const filesKey = (repo: Repo, id: string) => [...repoKey(repo), "commit-files", id]
+
 function useFiles(repo: Repo, commit: Commit) {
   return useQuery({
-    queryKey: [...repoKey(repo), "commit-files", commit.id],
+    queryKey: filesKey(repo, commit.id),
     queryFn: () => loadCommitFiles(repo, commit.id),
   })
 }

@@ -84,7 +84,7 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
   })
 
   return (
-    <Split path={selected.path} side={<>
+    <Split className="wide" path={selected.path} side={<>
         <div className="changes-head">
         <label className="select-all">
           <input
