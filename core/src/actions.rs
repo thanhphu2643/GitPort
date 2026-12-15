@@ -158,6 +158,14 @@ pub fn reset(repo: &str, commit: &str, mode: ResetMode) -> Result<String, String
     act(repo, &["reset", "--quiet", flag, commit])
 }
 
+/// Gives the last commit a new message. Staged changes stay out of it.
+pub fn reword(repo: &str, message: &str) -> Result<String, String> {
+    if message.trim().is_empty() {
+        return Err("The message cannot be empty".into());
+    }
+    act(repo, &["commit", "--amend", "--only", "--allow-empty", "--quiet", "-m", message])
+}
+
 pub fn detach(repo: &str, commit: &str) -> Result<String, String> {
     check_commit(commit)?;
     act(repo, &["switch", "--detach", commit])

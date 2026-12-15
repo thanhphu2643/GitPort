@@ -23,12 +23,13 @@ only ssh and git.
 - **Commit graph** with branches, tags and stashes; a click opens a commit in place
 - **Diffs** with syntax colours, for commits and for uncommitted changes, with a file list you can resize or hide
 - **Commit** only the files you pick, **pull**, **push** and **fetch**; when both sides have new commits, choose to merge, rebase or take the remote version, with a warning if its history was rewritten
-- **Stash or discard** all changes or only the files you pick, with undo; a fetch runs by itself every 5 minutes
-- **Commit menu**: create a branch or tag, cherry-pick, revert, reset or switch to a commit; pop, apply or drop a stash; abort a cherry-pick, revert or merge that stopped at a conflict
+- **Stash or discard** all changes or only the files you pick, with undo; a fetch runs by itself in the background
+- **Commit menu**: edit the message of the last commit or undo it, create a branch or tag, cherry-pick, revert, reset or switch to a commit; pop, apply or drop a stash; abort a cherry-pick, revert or merge that stopped at a conflict
 - **Branches**: how far each is ahead or behind, switch, create, delete with undo, and a cleanup of local branches whose remote is gone
 - **Search** messages, authors, hashes, branches and file names
 - **Clone and create** repos, also on a server
 - **Reconnects** by itself when the network comes back
+- **Settings** (⌘,) for background fetch, the view a repo opens on, zoom, diff text size, commit times, animations and how long notices stay
 
 | Diffs | Branches |
 | --- | --- |

@@ -11,7 +11,8 @@ import { repoKey, useToast } from "./hooks"
 import { Icon } from "./icons"
 import { CLOSE, OPEN } from "./motion"
 import { Split } from "./Split"
-import { colorFor, countKinds, errorText, initials, pastel, timeAgo } from "./util"
+import { useSettings } from "./settings"
+import { colorFor, countKinds, errorText, initials, pastel, timeText } from "./util"
 
 const ROW = 36
 const CARD = 420 // the most; less when the content is short
@@ -99,6 +100,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
   }, [refs])
   const lanes = Math.min(graph.lanes, MAX_LANES)
   const { files } = status
+  const { timeStyle, showBodies } = useSettings()
   const first = files.length ? 1 : 0
   const [file, setFile] = useState<string>()
   const [cardHeight, setCardHeight] = useState(CARD)
@@ -217,7 +219,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
               )
             }
             const c = commits[i]
-            const time = timeAgo(c.time * 1000)
+            const time = timeText(c.time * 1000, timeStyle)
             const [subject, ...rest] = c.message.split("\n")
             const body = rest.join(" ").trim()
             const open = c.id === selected
@@ -229,7 +231,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
                   <div className="summary" onClick={() => toggle(c.id)} onPointerEnter={() => prefetch(c.id)}>
                     {/* The toolbar names the current branch; say where it is only if that is not the top. */}
                     <Labels labels={labelsFor(refsOf.get(c.id) ?? [], status.branch).filter(l => !l.head || i > 0)} />
-                    <span className="message">{c.stash && <i>stash </i>}{subject}<small>{body.replace(/\s+/g, " ")}</small></span>
+                    <span className="message">{c.stash && <i>stash </i>}{subject}{showBodies && <small>{body.replace(/\s+/g, " ")}</small>}</span>
                     {/* Clicks in the menu and its dialogs must not open or close the commit. */}
                     <span className="row-menu" onClick={e => e.stopPropagation()}>
                       <CommitMenu repo={repo} commit={c} status={status} onShowAuthor={onShowAuthor} />

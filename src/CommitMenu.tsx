@@ -1,7 +1,7 @@
 import { Menu } from "@base-ui/react/menu"
 import { useState, type ReactNode } from "react"
 import { git, type Commit, type Repo, type RepoStatus, type ResetMode } from "./api"
-import { ConfirmDialog, NewRefDialog } from "./Dialogs"
+import { ConfirmDialog, MessageDialog, NewRefDialog } from "./Dialogs"
 import { useAction, useToast } from "./hooks"
 import { Icon } from "./icons"
 
@@ -48,7 +48,7 @@ export function CommitMenu({ repo, commit, status, onShowAuthor }: {
 }) {
   const action = useAction(repo)
   const toast = useToast()
-  const [dialog, setDialog] = useState<"branch" | "tag" | "hard">()
+  const [dialog, setDialog] = useState<"branch" | "tag" | "hard" | "message" | "undo">()
   const short = commit.id.slice(0, 7)
   const subject = commit.message.split("\n")[0]
   const here = status.branch ?? "HEAD"
@@ -65,6 +65,27 @@ export function CommitMenu({ repo, commit, status, onShowAuthor }: {
       undo: oldHead ? () => git.reset(repo, oldHead, mode) : undefined,
     })
   }
+  // The last commit can be changed; once pushed, the remote needs a force push to follow.
+  const pushed = !!status.upstream && status.ahead === 0
+  const PUSHED = `This commit is already on ${status.upstream}: after this, pushing needs a force push.`
+  const parent = commit.parents[0]
+  const undoCommit = () => {
+    setDialog(undefined)
+    action.run({
+      name: `Undo commit ${short}`,
+      run: () => git.reset(repo, parent, "soft"),
+      undo: () => git.reset(repo, commit.id, "soft"),
+    })
+  }
+  const reword = (message: string) => {
+    setDialog(undefined)
+    action.run({
+      name: "Edit commit message",
+      run: () => git.reword(repo, message),
+      undo: () => git.reset(repo, commit.id, "soft"),
+    })
+  }
+
   const copy = () => void navigator.clipboard.writeText(commit.id).then(() => toast("Hash copied"))
 
   return (
@@ -82,6 +103,11 @@ export function CommitMenu({ repo, commit, status, onShowAuthor }: {
           <Item icon="branch" disabled={action.running} onClick={() => setDialog("branch")}>Create branch here…</Item>
           <Item icon="copy" onClick={copy}>Copy hash</Item>
         </> : <>
+          {isHead && <>
+            <Item icon="edit" disabled={blocked} onClick={() => setDialog("message")}>Edit commit message…</Item>
+            <Item icon="undo" disabled={blocked || !parent} onClick={() => (pushed ? setDialog("undo") : undoCommit())}>Undo commit</Item>
+            <Menu.Separator className="menu-line" />
+          </>}
           <Item icon="branch" disabled={action.running} onClick={() => setDialog("branch")}>Create branch here…</Item>
           <Item icon="tag" disabled={action.running} onClick={() => setDialog("tag")}>Create tag here…</Item>
           <Menu.Separator className="menu-line" />
@@ -123,6 +149,14 @@ export function CommitMenu({ repo, commit, status, onShowAuthor }: {
             ? { name: `Create ${name}`, run: () => git.createBranch(repo, name, commit.id, switchTo) }
             : { name: `Tag ${short} as ${name}`, run: () => git.createTag(repo, name, commit.id, message) })
         }} />
+      )}
+      {dialog === "message" && (
+        <MessageDialog message={commit.message} warning={pushed ? PUSHED : undefined} onClose={() => setDialog(undefined)} onSave={reword} />
+      )}
+      {dialog === "undo" && (
+        <ConfirmDialog title={`Undo commit ${short}?`} button="Undo commit"
+          text={`Its changes go back to Changes, staged. ${PUSHED}`}
+          onClose={() => setDialog(undefined)} onConfirm={undoCommit} />
       )}
       {dialog === "hard" && (
         <ConfirmDialog title={`Reset ${here} to ${short}?`} button="Reset and throw away"

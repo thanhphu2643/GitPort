@@ -9,6 +9,7 @@ import { useAction, useCommits, useStatus } from "./hooks"
 import { Icon } from "./icons"
 import { OPEN, SPRING } from "./motion"
 import { Search } from "./Search"
+import { getSettings, useSettings } from "./settings"
 import { errorText, hasCommandKey, isMac } from "./util"
 
 type View = "branches" | "changes" | "commits" | "search"
@@ -16,12 +17,11 @@ const TABS = ["changes", "commits", "search"] as const
 // Left to right as in the toolbar: a new view comes in from the side it lies on.
 const ORDER: View[] = ["branches", ...TABS]
 const PAGE = 1000
-const AUTO_FETCH = 5 * 60_000
 const EMPTY: Log = { commits: [], refs: [] }
 
 export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; repoMenu: ReactNode }) {
   const online = host.status.kind === "connected"
-  const [view, setView] = useState<View>("commits")
+  const [view, setView] = useState<View>(() => getSettings().startView === "changes" ? "changes" : "commits")
   const viewRef = useRef(view)
   const side = Math.sign(ORDER.indexOf(view) - ORDER.indexOf(viewRef.current))
   const from = useRef(0)
@@ -46,13 +46,22 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
   const busy = useRef(false)
   busy.current = action.running
   const { run } = action
+  const { fetchMinutes } = useSettings()
   useEffect(() => {
-    if (!online) return
+    if (!online || !fetchMinutes) return
     const timer = setInterval(() => {
       if (!busy.current) run({ name: "Fetch", run: () => git.fetch(repo), quiet: true })
-    }, AUTO_FETCH)
+    }, fetchMinutes * 60_000)
     return () => clearInterval(timer)
-  }, [online, repo, run])
+  }, [online, repo, run, fetchMinutes])
+
+  // "Changes when there are any": decided once, when the first status arrives.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || !status.data) return
+    started.current = true
+    if (getSettings().startView === "auto" && status.data.files.length) setView("changes")
+  }, [status.data])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -106,7 +115,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
           <button className={action.name === "Push" ? "busy-up" : ""} disabled={blocked || detached} onClick={() => action.run({ name: "Push", run: () => git.push(repo) })}>
             <Icon name="push" size={15} />Push{!!data?.ahead && <em key={data.ahead} className="pop">{data.ahead}</em>}
           </button>
-          <button className={action.name === "Fetch" ? "busy-spin" : ""} data-tip="Fetch from all remotes\nAlso runs by itself every 5 minutes" aria-label="Fetch" disabled={blocked} onClick={() => action.run({ name: "Fetch", run: () => git.fetch(repo) })}>
+          <button className={action.name === "Fetch" ? "busy-spin" : ""} data-tip={fetchMinutes ? `Fetch from all remotes\nAlso runs by itself every ${fetchMinutes === 1 ? "minute" : `${fetchMinutes} minutes`}` : "Fetch from all remotes"} aria-label="Fetch" disabled={blocked} onClick={() => action.run({ name: "Fetch", run: () => git.fetch(repo) })}>
             <Icon name="fetch" size={15} />
           </button>
         </div>

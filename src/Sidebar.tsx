@@ -4,17 +4,18 @@ import { api, LOCAL, type Host, type Repo } from "./api"
 import { useStatus, useToast } from "./hooks"
 import { Icon } from "./icons"
 import { Resizer } from "./Split"
-import { baseName, colorFor, errorText, sameRepo } from "./util"
+import { baseName, colorFor, errorText, isMac, sameRepo } from "./util"
 
 const SIDEBAR = 210
 const STATES = { offline: "Disconnected", connecting: "Connecting…", connected: "Connected", retrying: "Reconnecting…", failed: "Connection failed" }
 
-export function Sidebar({ hosts, selected, onSelect, onAddRepo, onAddHost }: {
+export function Sidebar({ hosts, selected, onSelect, onAddRepo, onAddHost, onSettings }: {
   hosts: Host[]
   selected: Repo | null
   onSelect: (repo: Repo | null) => void
   onAddRepo: (host: Host) => void
   onAddHost: () => void
+  onSettings: () => void
 }) {
   const [width, setWidth] = useState(() => Number(localStorage.getItem("sidebar-width")) || SIDEBAR)
   const resize = (to: number) => {
@@ -27,6 +28,7 @@ export function Sidebar({ hosts, selected, onSelect, onAddRepo, onAddHost }: {
     <nav className="sidebar" style={{ width, "--width": `${width}px` } as CSSProperties}>
       <div className="titlebar" data-tauri-drag-region>
         <span className="app-name">GitPort</span>
+        <button className="icon" data-tip={`Settings (${isMac ? "⌘" : "Ctrl+"},)`} aria-label="Settings" onClick={onSettings}><Icon name="settings" size={16} /></button>
         <button className="icon" data-tip="Add a server" aria-label="Add a server" onClick={onAddHost}><Icon name="plus" /></button>
       </div>
       <div className="hosts">

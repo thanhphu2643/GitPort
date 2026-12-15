@@ -45,9 +45,10 @@ impl Core {
         }
     }
 
-    fn git(&self, repo: &Path, args: &[&str]) {
+    fn git(&self, repo: &Path, args: &[&str]) -> String {
         let ok = Command::new("git").current_dir(repo).args(args).env("GIT_CONFIG_GLOBAL", self.dir.join("gitconfig")).output().unwrap();
         assert!(ok.status.success(), "{args:?}: {}", String::from_utf8_lossy(&ok.stderr));
+        String::from_utf8(ok.stdout).unwrap()
     }
 }
 
@@ -374,6 +375,19 @@ fn commit_menu_actions() {
     assert_eq!(core.ask(json!({"id": 7, "do": "status", "repo": repo})).unwrap()["merging"], json!(true));
     core.ask(json!({"id": 8, "do": "abort", "repo": repo})).unwrap();
     assert_eq!(core.ask(json!({"id": 9, "do": "status", "repo": repo})).unwrap()["merging"], json!(false));
+
+    // A new message for the last commit leaves staged changes out; undo is a soft reset back.
+    fs::write(path.join("staged"), "x\n").unwrap();
+    core.git(&path, &["add", "staged"]);
+    let before = head(&mut core);
+    core.ask(json!({"id": 30, "do": "reword", "repo": repo, "message": "better words"})).unwrap();
+    assert_eq!(core.git(&path, &["log", "-1", "--format=%s"]).trim(), "better words");
+    assert_eq!(core.git(&path, &["show", "--name-only", "--format=", "HEAD"]).trim(), "a");
+    assert!(core.ask(json!({"id": 31, "do": "reword", "repo": repo, "message": " "})).is_err());
+    core.ask(json!({"id": 32, "do": "reset", "repo": repo, "commit": before, "mode": "soft"})).unwrap();
+    assert_eq!(head(&mut core), before);
+    core.git(&path, &["reset", "-q", "staged"]);
+    fs::remove_file(path.join("staged")).unwrap();
 
     core.ask(json!({"id": 10, "do": "reset", "repo": repo, "commit": base, "mode": "hard"})).unwrap();
     assert_eq!(head(&mut core), base);

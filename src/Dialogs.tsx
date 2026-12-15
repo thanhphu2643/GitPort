@@ -2,6 +2,8 @@ import { Dialog as Base } from "@base-ui/react/dialog"
 import { open } from "@tauri-apps/plugin-dialog"
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { api, LOCAL, type Diverged, type Host, type Repo } from "./api"
+import { setSetting, SETTING_CHOICES, useSettings, type Settings } from "./settings"
+import { setZoom, useZoomLevel, ZOOM_STEPS } from "./zoom"
 import { errorText, shortPath } from "./util"
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -256,6 +258,91 @@ export function NewRefDialog({ kind, at, onClose, onCreate }: {
         <div className="buttons">
           <button type="button" onClick={onClose}>Cancel</button>
           <button className="primary" disabled={!name.trim()}>Create {kind}</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+/** Buttons side by side, one of them chosen. */
+function Segments<T extends string | number | boolean>({ label, value, options, text, onChange }: {
+  label: string
+  value: T
+  options: readonly T[]
+  text: (option: T) => string
+  onChange: (option: T) => void
+}) {
+  return (
+    <div className="setting">
+      <span>{label}</span>
+      <div className="segments" role="radiogroup" aria-label={label}>
+        {options.map(o => <button key={String(o)} role="radio" aria-checked={value === o} onClick={() => onChange(o)}>{text(o)}</button>)}
+      </div>
+    </div>
+  )
+}
+
+const LABELS: { [K in keyof Settings]: { label: string; text: (value: Settings[K]) => string } } = {
+  fetchMinutes: { label: "Fetch in the background", text: m => (m ? `${m} min` : "Off") },
+  startView: { label: "Open a repo on", text: v => ({ commits: "Commits", changes: "Changes", auto: "Changes if any" })[v] },
+  diffSize: { label: "Diff text", text: s => ({ small: "Small", medium: "Medium", large: "Large" })[s] },
+  timeStyle: { label: "Show commit times as", text: t => (t === "relative" ? "Relative (3 hours ago)" : "Date (15 Dec, 14:30)") },
+  showBodies: { label: "Commit descriptions in the list", text: b => (b ? "Show" : "Hide") },
+  motion: { label: "Animations", text: m => ({ system: "Like the system", on: "On", off: "Off" })[m] },
+  noticeSeconds: { label: "Close notices after", text: s => (s ? `${s} s` : "Never") },
+}
+
+function Setting<K extends keyof Settings>({ name }: { name: K }) {
+  const value = useSettings()[name]
+  const { label, text } = LABELS[name]
+  return <Segments label={label} value={value} options={SETTING_CHOICES[name]} text={text} onChange={v => setSetting(name, v)} />
+}
+
+export function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const zoom = useZoomLevel()
+  return (
+    <Dialog title="Settings" onClose={onClose}>
+      <div className="settings">
+        <h3>General</h3>
+        <Setting name="fetchMinutes" />
+        <Setting name="startView" />
+        <h3>Look</h3>
+        <Segments label="Zoom" value={zoom} options={ZOOM_STEPS.filter(z => z >= 0.8 && z <= 1.5)} text={z => `${Math.round(z * 100)}%`} onChange={setZoom} />
+        <Setting name="diffSize" />
+        <Setting name="timeStyle" />
+        <Setting name="showBodies" />
+        <Setting name="motion" />
+        <h3>Notices</h3>
+        <Setting name="noticeSeconds" />
+        <p className="hint">Pointing at a notice keeps it open, to read it or press Undo.</p>
+      </div>
+      <div className="buttons"><button className="primary" autoFocus onClick={onClose}>Done</button></div>
+    </Dialog>
+  )
+}
+
+/** A new message for the last commit. */
+export function MessageDialog({ message, warning, onClose, onSave }: {
+  message: string
+  warning?: string
+  onClose: () => void
+  onSave: (message: string) => void
+}) {
+  const [text, setText] = useState(message.trim())
+  const changed = !!text.trim() && text.trim() !== message.trim()
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (changed) onSave(text.trim())
+  }
+  return (
+    <Dialog title="Edit commit message" onClose={onClose}>
+      <form onSubmit={submit}>
+        <textarea className="message-edit" autoFocus spellCheck={false} rows={8} value={text} onChange={e => setText(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(e) }} />
+        {warning && <p className="hint warning">{warning}</p>}
+        <div className="buttons">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!changed}>Save message</button>
         </div>
       </form>
     </Dialog>

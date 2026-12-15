@@ -3,10 +3,12 @@ import { useState, type CSSProperties } from "react"
 import { git, loadBranches, type Branch, type Repo, type RepoStatus } from "./api"
 import { repoKey, useAction } from "./hooks"
 import { Icon } from "./icons"
-import { colorFor, errorText, timeAgo } from "./util"
+import { useSettings } from "./settings"
+import { colorFor, errorText, timeText } from "./util"
 
 export function Branches({ repo, status, blocked }: { repo: Repo; status: RepoStatus; blocked: boolean }) {
   const [text, setText] = useState("")
+  const { timeStyle } = useSettings()
   const [showGone, setShowGone] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const action = useAction(repo)
@@ -67,7 +69,7 @@ export function Branches({ repo, status, blocked }: { repo: Repo; status: RepoSt
               {b.gone && <span className="gone-note">deleted on the remote</span>}
               {b.remote && <span className="label remote" data-tip={b.remote.name}><span className="label-name">{b.remote.name}</span></span>}
             </span>
-            <span className="time" data-tip={new Date(b.time * 1000).toLocaleString()}>{timeAgo(b.time * 1000)}</span>
+            <span className="time" data-tip={new Date(b.time * 1000).toLocaleString()}>{timeText(b.time * 1000, timeStyle)}</span>
             {b.current ? <span /> : (
               <span className="branch-actions">
                 <button className="switch" disabled={blocked} onClick={() => open(b)}>Switch</button>

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react"
 import { findFiles, type Commit, type Ref, type Repo } from "./api"
 import { Avatar } from "./Commits"
 import { repoKey } from "./hooks"
-import { errorText, timeAgo } from "./util"
+import { useSettings } from "./settings"
+import { errorText, timeText } from "./util"
 
 const MAX_RESULTS = 200
 
@@ -17,6 +18,7 @@ export function Search({ initial = "", repo, commits, refs, count, onOpen }: {
   onOpen: (id: string) => void
 }) {
   const [text, setText] = useState(initial)
+  const { timeStyle } = useSettings()
   const [query, setQuery] = useState(initial.trim().toLowerCase())
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim().toLowerCase()), 200)
@@ -57,7 +59,7 @@ export function Search({ initial = "", repo, commits, refs, count, onOpen }: {
               {c.message.split("\n")[0]}
               {files.length > 0 && <small>{files.slice(0, 3).join("  ·  ")}{files.length > 3 && `  +${files.length - 3}`}</small>}
             </span>
-            <span className="time">{timeAgo(c.time * 1000)}</span>
+            <span className="time">{timeText(c.time * 1000, timeStyle)}</span>
           </button>
         ))}
       </div>

@@ -25,6 +25,13 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 31_536_000], ["month", 2_592_000], ["day", 86_400], ["hour", 3_600], ["minute", 60],
 ]
 
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
+
+/** "3 hours ago", or the date itself. */
+export function timeText(ms: number, style: "relative" | "date"): string {
+  return style === "date" ? dateFormat.format(ms) : timeAgo(ms)
+}
+
 export function timeAgo(ms: number, now = Date.now()): string {
   const seconds = (now - ms) / 1000
   const unit = UNITS.find(([, size]) => seconds >= size)

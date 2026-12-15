@@ -4,6 +4,7 @@ import { memo, useMemo, useRef } from "react"
 import { loadCommitDiff, loadWorkingDiff, type ChangedFile, type Diff, type Repo } from "./api"
 import { languageOf, highlight } from "./highlight"
 import { repoKey } from "./hooks"
+import { DIFF_LINE, useSettings } from "./settings"
 import { errorText } from "./util"
 
 type Row = { title: string } | { sign: string; text: string; oldNumber?: number; newNumber?: number }
@@ -34,10 +35,11 @@ function HunksView({ diff, file }: { diff: Diff; file: string }) {
   const rows = useMemo(() => toRows(diff), [diff])
   const language = languageOf(file)
   const scroller = useRef<HTMLDivElement>(null)
+  const line = DIFF_LINE[useSettings().diffSize]
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
-    estimateSize: () => 20,
+    estimateSize: () => line,
     overscan: 30,
   })
   const widest = useMemo(

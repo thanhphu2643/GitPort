@@ -178,6 +178,7 @@ export const git = {
   cherryPick: (repo: Repo, commit: string) => query<string>("cherry_pick")(repo, { commit }),
   revert: (repo: Repo, commit: string) => query<string>("revert")(repo, { commit }),
   reset: (repo: Repo, commit: string, mode: ResetMode) => query<string>("reset")(repo, { commit, mode }),
+  reword: (repo: Repo, message: string) => query<string>("reword")(repo, { message }),
   detach: (repo: Repo, commit: string) => query<string>("detach")(repo, { commit }),
   applyStash: (repo: Repo, commit: string) => query<string>("apply_stash")(repo, { commit }),
   dropStash: (repo: Repo, commit: string) => query<string>("drop_stash")(repo, { commit }),
