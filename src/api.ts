@@ -168,4 +168,27 @@ export const git = {
   reconcile: (repo: Repo, how: "merge" | "rebase" | "take") => query<string>("reconcile")(repo, { how }),
   push: (repo: Repo) => query<string>("push")(repo),
   fetch: (repo: Repo) => query<string>("fetch")(repo),
+  /** Changes in these files, or in all when none are given, untracked files too. `commit` brings them back with `unstash`. */
+  stash: (repo: Repo, files: ChangedFile[] = []) => query<Stashed>("stash")(repo, { files }),
+  discard: (repo: Repo, files: ChangedFile[] = []) => query<Stashed>("discard")(repo, { files }),
+  unstash: (repo: Repo, commit: string) => query<string>("unstash")(repo, { commit }),
+  createBranch: (repo: Repo, name: string, commit: string, switchTo: boolean) => query<string>("create_branch")(repo, { name, commit, switch: switchTo }),
+  /** Annotated when there is a message. */
+  createTag: (repo: Repo, name: string, commit: string, message: string) => query<string>("create_tag")(repo, { name, commit, message }),
+  cherryPick: (repo: Repo, commit: string) => query<string>("cherry_pick")(repo, { commit }),
+  revert: (repo: Repo, commit: string) => query<string>("revert")(repo, { commit }),
+  reset: (repo: Repo, commit: string, mode: ResetMode) => query<string>("reset")(repo, { commit, mode }),
+  detach: (repo: Repo, commit: string) => query<string>("detach")(repo, { commit }),
+  applyStash: (repo: Repo, commit: string) => query<string>("apply_stash")(repo, { commit }),
+  dropStash: (repo: Repo, commit: string) => query<string>("drop_stash")(repo, { commit }),
+  restoreStash: (repo: Repo, commit: string, message: string) => query<string>("restore_stash")(repo, { commit, message }),
+  /** Stops a merge, cherry-pick or revert that stopped at a conflict. */
+  abort: (repo: Repo) => query<string>("abort")(repo),
+}
+
+export type ResetMode = "soft" | "mixed" | "hard"
+
+export interface Stashed {
+  text: string
+  commit: string
 }

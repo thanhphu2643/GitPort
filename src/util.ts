@@ -1,6 +1,6 @@
 import type { Repo } from "./api"
 
-const PALETTE = ["#e0b25c", "#9b7be8", "#d86fd0", "#5fb3d9", "#7fc97f", "#e8826b", "#62c4b0", "#c9a0f0", "#d9c35f", "#f08fa8"]
+const PALETTE = ["#f2c062", "#a98bff", "#ec7fe2", "#64c3f0", "#86dc86", "#ff9170", "#5fd8c0", "#d3a8ff", "#e8d066", "#ff96b2"]
 
 export function colorFor(text: string): string {
   let hash = 0

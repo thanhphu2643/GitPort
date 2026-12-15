@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { loadCommitFiles, type Commit, type Ref, type Repo, type RepoStatus } from "./api"
+import { CommitMenu } from "./CommitMenu"
 import { CommitDiff } from "./Diff"
 import { FileList } from "./FileList"
 import { layoutGraph, type GraphRow } from "./graph"
@@ -75,7 +76,7 @@ function Graph({ row, lanes }: { row: GraphRow; lanes: number }) {
   )
 }
 
-export function Commits({ repo, status, commits, refs, count, onMore, selected, onSelect, onShowChanges }: {
+export function Commits({ repo, status, commits, refs, count, onMore, selected, onSelect, onShowChanges, onShowAuthor }: {
   repo: Repo
   status: RepoStatus
   commits: Commit[]
@@ -85,6 +86,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
   selected?: string
   onSelect: (id?: string) => void
   onShowChanges: () => void
+  onShowAuthor: (author: string) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const graph = useMemo(() => layoutGraph(commits, c => colorFor(c.author)), [commits])
@@ -176,6 +178,11 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
     onSelect(id === selected ? undefined : id)
   }
   const commit = commits[selectedRow]
+  const collapse = () => {
+    if (!selected) return
+    setFile(undefined)
+    onSelect(undefined)
+  }
 
   return (
     <div className="commits">
@@ -186,7 +193,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
             const i = item.index - first
             if (i < 0) {
               return (
-                <div key="wip" className="commit-row" style={style} onClick={onShowChanges}>
+                <div key="wip" className="commit-row" style={style} onClick={e => (e.target as Element).closest(".cell") ? onShowChanges() : collapse()}>
                   <span className="graph" style={{ width: lanes * LANE + 6 }}><span className="wip-dot" /></span>
                   <div className="cell">
                     <div className="summary">
@@ -196,6 +203,7 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
                       </span>
                     </div>
                   </div>
+                  <span className="gutter" />
                 </div>
               )
             }
@@ -205,27 +213,34 @@ export function Commits({ repo, status, commits, refs, count, onMore, selected, 
             const body = rest.join(" ").trim()
             const open = c.id === selected
             return (
-              <div key={c.id} className={`commit-row ${open ? "open" : ""} ${fresh.has(c.id) ? "fresh" : ""}`} style={style}>
+              <div key={c.id} className={`commit-row ${open ? "open" : ""} ${fresh.has(c.id) ? "fresh" : ""}`} style={style}
+                onClick={e => !(e.target as Element).closest(".cell") && collapse()}>
                 <Graph row={graph.rows[i]} lanes={lanes} />
                 <div className="cell">
                   <div className="summary" onClick={() => toggle(c.id)}>
                     {/* The toolbar names the current branch; say where it is only if that is not the top. */}
                     <Labels labels={labelsFor(refsOf.get(c.id) ?? [], status.branch).filter(l => !l.head || i > 0)} />
                     <span className="message">{c.stash && <i>stash </i>}{subject}<small>{body.replace(/\s+/g, " ")}</small></span>
+                    {/* Clicks in the menu and its dialogs must not open or close the commit. */}
+                    <span className="row-menu" onClick={e => e.stopPropagation()}>
+                      <CommitMenu repo={repo} commit={c} status={status} onShowAuthor={onShowAuthor} />
+                    </span>
                     <Avatar name={c.author} />
                     <span className="time" data-tip={new Date(c.time * 1000).toLocaleString()}>{time}</span>
                   </div>
                   {(open || c.id === closing) && (
-                    <CommitCard repo={repo} commit={c} leaving={!open} onClose={() => toggle(c.id)} onFile={setFile} onHeight={setCardHeight} />
+                    <CommitCard repo={repo} status={status} onShowAuthor={onShowAuthor} commit={c} leaving={!open} onClose={() => toggle(c.id)} onFile={setFile} onHeight={setCardHeight} />
                   )}
                 </div>
+                {/* Like the space beside the card: a click there folds the open commit. */}
+                <span className="gutter" data-tip={open ? "Collapse (Esc)" : undefined}>{open && <Icon name="chevron" size={16} />}</span>
               </div>
             )
           })}
         </div>
       </div>
       {file && commit && (
-        <CommitFiles repo={repo} commit={commit} file={file} onFile={setFile} onClose={() => setFile(undefined)} />
+        <CommitFiles repo={repo} status={status} onShowAuthor={onShowAuthor} commit={commit} file={file} onFile={setFile} onClose={() => setFile(undefined)} />
       )}
     </div>
   )
@@ -253,8 +268,10 @@ function CommitHeader({ commit }: { commit: Commit }) {
   )
 }
 
-function CommitCard({ repo, commit, leaving, onClose, onFile, onHeight }: {
+function CommitCard({ repo, status, onShowAuthor, commit, leaving, onClose, onFile, onHeight }: {
   repo: Repo
+  status: RepoStatus
+  onShowAuthor: (author: string) => void
   commit: Commit
   leaving: boolean
   onClose: () => void
@@ -276,6 +293,7 @@ function CommitCard({ repo, commit, leaving, onClose, onFile, onHeight }: {
   return (
     <div className={`card ${leaving ? "leaving" : ""}`} inert={leaving}>
       <div className="card-buttons">
+        <CommitMenu repo={repo} commit={commit} status={status} onShowAuthor={onShowAuthor} />
         {!!files?.length && <button className="icon" data-tip="Show the changes" aria-label="Show the changes" onClick={() => onFile(files[0].path)}><Icon name="expand" size={16} /></button>}
         <button className="icon" data-tip="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
@@ -291,8 +309,10 @@ function CommitCard({ repo, commit, leaving, onClose, onFile, onHeight }: {
   )
 }
 
-function CommitFiles({ repo, commit, file, onFile, onClose }: {
+function CommitFiles({ repo, status, onShowAuthor, commit, file, onFile, onClose }: {
   repo: Repo
+  status: RepoStatus
+  onShowAuthor: (author: string) => void
   commit: Commit
   file: string
   onFile: (path: string) => void
@@ -303,7 +323,7 @@ function CommitFiles({ repo, commit, file, onFile, onClose }: {
   return (
     <Split className="full" path={file} side={<>
         <div className="detail-head">
-          <div className="card-buttons"><button className="icon" data-tip="Back to the commits (Esc)" aria-label="Back to the commits" onClick={onClose}><Icon name="close" size={16} /></button></div>
+          <div className="card-buttons"><CommitMenu repo={repo} commit={commit} status={status} onShowAuthor={onShowAuthor} /><button className="icon" data-tip="Back to the commits (Esc)" aria-label="Back to the commits" onClick={onClose}><Icon name="close" size={16} /></button></div>
           <CommitHeader commit={commit} />
           <pre>{commit.message.trim()}</pre>
         </div>

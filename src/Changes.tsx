@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { git, type Repo, type RepoStatus } from "./api"
+import { Item, MoreMenu } from "./CommitMenu"
 import { WorkingDiff } from "./Diff"
 import { FileList } from "./FileList"
 import { useAction } from "./hooks"
@@ -9,12 +10,38 @@ import { hasCommandKey } from "./util"
 // Unfinished messages survive switching views and repos.
 const drafts = new Map<string, string>()
 
+// The files left out survive switching views and repos, and restarts.
+const EXCLUDED = "excluded-files"
+const loadExcluded = (key: string): ReadonlySet<string> => {
+  try {
+    return new Set((JSON.parse(localStorage.getItem(EXCLUDED) ?? "{}") as Record<string, string[]>)[key] ?? [])
+  } catch {
+    return new Set()
+  }
+}
+const saveExcluded = (key: string, paths: ReadonlySet<string>) => {
+  let all: Record<string, string[]> = {}
+  try {
+    all = JSON.parse(localStorage.getItem(EXCLUDED) ?? "{}") as Record<string, string[]>
+  } catch { /* start again */ }
+  if (paths.size) all[key] = [...paths]
+  else delete all[key]
+  localStorage.setItem(EXCLUDED, JSON.stringify(all))
+}
+
 export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
   const { files } = status
-  // Remember what is left out, so files that appear later are included.
-  const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set())
-  const [selectedFile, setSelectedFile] = useState<string>()
   const draftKey = `${repo.host} ${repo.path}`
+  // Remember what is left out, so files that appear later are included.
+  const [excluded, setExcludedState] = useState(() => loadExcluded(draftKey))
+  const setExcluded = (paths: ReadonlySet<string>) => {
+    // Files that were committed, stashed or discarded need not be remembered.
+    const present = new Set(files.map(f => f.path))
+    const kept = new Set([...paths].filter(p => present.has(p)))
+    saveExcluded(draftKey, kept)
+    setExcludedState(kept)
+  }
+  const [selectedFile, setSelectedFile] = useState<string>()
   const [message, setMessageState] = useState(drafts.get(draftKey) ?? "")
   const setMessage = (text: string) => {
     drafts.set(draftKey, text)
@@ -44,8 +71,21 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
     }
   }
 
+  // With some files left out, only the files that are in.
+  const all = included.length === files.length
+  const chosen = all ? [] : included
+  const count = `${included.length} ${all ? "" : "selected "}${included.length === 1 ? "file" : "files"}`
+  const putAway = (name: string, run: typeof git.stash) => action.run({
+    name,
+    run: async () => {
+      const { text, commit } = await run(repo, chosen)
+      return { text, undo: () => git.unstash(repo, commit) }
+    },
+  })
+
   return (
     <Split path={selected.path} side={<>
+        <div className="changes-head">
         <label className="select-all">
           <input
             type="checkbox"
@@ -55,6 +95,11 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
           />
           {included.length} of {files.length} files
         </label>
+        <MoreMenu label="More actions" disabled={action.running}>
+          <Item icon="stash" disabled={!included.length} onClick={() => putAway(`Stash ${count}`, git.stash)}>{all ? "Stash all changes" : `Stash ${count}`}</Item>
+          <Item icon="discard" danger disabled={!included.length} onClick={() => putAway(`Discard ${count}`, git.discard)}>{all ? "Discard all changes" : `Discard ${count}`}</Item>
+        </MoreMenu>
+        </div>
         <FileList
           files={files}
           selected={selected.path}
@@ -64,7 +109,10 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
           )}
         />
         <div className="commit-box">
-          {conflict && <p className="error-text">A merge is in progress. Finish it in an editor or terminal.</p>}
+          {conflict && <p className="error-text conflict">
+            {status.merging ? "A merge, cherry-pick or revert is in progress. Finish it in an editor or terminal, or abort it." : "Some files have conflicts. Resolve them in an editor or terminal."}
+            {status.merging && <button disabled={action.running} onClick={() => action.run({ name: "Abort", run: () => git.abort(repo) })}>Abort</button>}
+          </p>}
           <textarea
             placeholder="Commit message"
             value={message}

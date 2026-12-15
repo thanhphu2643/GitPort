@@ -76,6 +76,11 @@ pub fn is_id(text: &str) -> bool {
 pub fn act(repo: &str, args: &[&str]) -> Result<String, String> {
     let mut command = command(repo);
     command.args(args).env_remove("GIT_OPTIONAL_LOCKS").env("GIT_EDITOR", "true");
+    // With literal pathspecs, `stash --include-untracked` stashes untracked files but leaves them
+    // on disk. Stash is never given paths here.
+    if args.first() == Some(&"stash") {
+        command.env_remove("GIT_LITERAL_PATHSPECS");
+    }
     // Hooks and credential helpers expect the PATH of a terminal.
     if let Some(path) = LOGIN_PATH.get_or_init(login_path) {
         command.env("PATH", path);

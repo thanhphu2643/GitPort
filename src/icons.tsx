@@ -1,4 +1,5 @@
 import {
+  Archive, ArchiveRestore, Cherry, Copy, Crosshair, EllipsisVertical, Eraser, History, Tag, Undo2, User,
   ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, ChevronsUpDown, CircleAlert, CircleCheck, CopyPlus, FileDiff, FolderOpen, GitBranch, GitCommitHorizontal, Maximize2,
   Monitor, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Server, Trash2, X,
 } from "lucide-react"
@@ -6,6 +7,17 @@ import {
 // From https://lucide.dev
 const icons = {
   alert: CircleAlert,
+  apply: ArchiveRestore,
+  cherry: Cherry,
+  copy: Copy,
+  detach: Crosshair,
+  discard: Eraser,
+  more: EllipsisVertical,
+  reset: History,
+  revert: Undo2,
+  stash: Archive,
+  tag: Tag,
+  user: User,
   branch: GitBranch,
   changes: FileDiff,
   check: Check,

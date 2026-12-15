@@ -35,7 +35,7 @@ pub struct ChangedFile {
 pub fn load(repo: &str) -> Result<Status, String> {
     let out = git::read(repo, &["status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"])?;
     let mut status = parse(&String::from_utf8_lossy(&out));
-    status.merging = git::resolve(repo, "MERGE_HEAD").is_some();
+    status.merging = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].iter().any(|h| git::resolve(repo, h).is_some());
 
     let mut hasher = DefaultHasher::new();
     git::read(repo, &["for-each-ref", "--format=%(refname) %(objectname)"])?.hash(&mut hasher);

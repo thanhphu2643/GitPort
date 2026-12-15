@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { api, LOCAL, type Diverged, type Host, type Repo } from "./api"
 import { errorText, shortPath } from "./util"
 
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <Base.Root open onOpenChange={open => !open && onClose()}>
       <Base.Portal>
@@ -227,6 +227,56 @@ export function AddRepoDialog({ host, onClose, onAdded }: RepoDialogProps) {
         </div>
       )}
       <div className="buttons"><button onClick={onClose}>Close</button></div>
+    </Dialog>
+  )
+}
+
+/** Names a new branch or tag at a commit. */
+export function NewRefDialog({ kind, at, onClose, onCreate }: {
+  kind: "branch" | "tag"
+  /** The short hash of the commit. */
+  at: string
+  onClose: () => void
+  onCreate: (name: string, extra: { switchTo: boolean; message: string }) => void
+}) {
+  const [name, setName] = useState("")
+  const [switchTo, setSwitchTo] = useState(true)
+  const [message, setMessage] = useState("")
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (name.trim()) onCreate(name.trim(), { switchTo, message })
+  }
+  return (
+    <Dialog title={`Create a ${kind} at ${at}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label>Name<input autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={kind === "branch" ? "feature/my-change" : "v1.0.0"} value={name} onChange={e => setName(e.target.value.replace(/\s/g, "-"))} /></label>
+        {kind === "branch"
+          ? <label className="check"><input type="checkbox" checked={switchTo} onChange={e => setSwitchTo(e.target.checked)} />Switch to it</label>
+          : <label>Message<input placeholder="Optional; makes an annotated tag" value={message} onChange={e => setMessage(e.target.value)} /></label>}
+        <div className="buttons">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!name.trim()}>Create {kind}</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+/** Asks before something that cannot be undone. */
+export function ConfirmDialog({ title, text, button, onClose, onConfirm }: {
+  title: string
+  text: ReactNode
+  button: string
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <p className="hint">{text}</p>
+      <div className="buttons">
+        <button autoFocus onClick={onClose}>Cancel</button>
+        <button className="primary danger" onClick={onConfirm}>{button}</button>
+      </div>
     </Dialog>
   )
 }

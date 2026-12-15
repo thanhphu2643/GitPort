@@ -7,15 +7,17 @@ import { errorText, timeAgo } from "./util"
 
 const MAX_RESULTS = 200
 
-export function Search({ repo, commits, refs, count, onOpen }: {
+export function Search({ initial = "", repo, commits, refs, count, onOpen }: {
+  /** Text to search for at first. */
+  initial?: string
   repo: Repo
   commits: Commit[]
   refs: Ref[]
   count: number
   onOpen: (id: string) => void
 }) {
-  const [text, setText] = useState("")
-  const [query, setQuery] = useState("")
+  const [text, setText] = useState(initial)
+  const [query, setQuery] = useState(initial.trim().toLowerCase())
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim().toLowerCase()), 200)
     return () => clearTimeout(timer)

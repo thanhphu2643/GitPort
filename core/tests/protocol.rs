@@ -286,3 +286,106 @@ fn errors_are_answered_and_closing_stdin_ends_it() {
     drop(core.stdin.take());
     assert!(core.child.wait().unwrap().success());
 }
+
+#[test]
+fn stash_and_discard_everything_then_bring_it_back() {
+    let mut core = Core::start("stash");
+    let path = core.dir.join("app");
+    fs::create_dir(&path).unwrap();
+    let repo = path.to_str().unwrap().to_string();
+    core.git(&path, &["init", "-q"]);
+    fs::write(path.join("a"), "1\n").unwrap();
+    core.git(&path, &["add", "a"]);
+    core.git(&path, &["commit", "-qm", "base"]);
+    let files = |core: &mut Core| core.ask(json!({"id": 0, "do": "status", "repo": repo})).unwrap()["files"].as_array().unwrap().len();
+    let change = || {
+        fs::write(path.join("a"), "2\n").unwrap();
+        fs::write(path.join("new"), "untracked\n").unwrap();
+    };
+
+    assert!(core.ask(json!({"id": 1, "do": "stash", "repo": repo})).unwrap_err().contains("No local changes"));
+
+    change();
+    let stashed = core.ask(json!({"id": 2, "do": "stash", "repo": repo})).unwrap();
+    assert_eq!(files(&mut core), 0);
+    let log = core.ask(json!({"id": 3, "do": "log", "repo": repo, "limit": 10})).unwrap();
+    assert!(log["commits"].as_array().unwrap().iter().any(|c| c["stash"] == "stash@{0}"));
+    core.ask(json!({"id": 4, "do": "unstash", "repo": repo, "commit": stashed["commit"]})).unwrap();
+    assert_eq!(files(&mut core), 2);
+    assert_eq!(fs::read_to_string(path.join("new")).unwrap(), "untracked\n");
+
+    // A discard leaves no stash behind, yet can be undone.
+    let discarded = core.ask(json!({"id": 5, "do": "discard", "repo": repo})).unwrap();
+    assert_eq!(files(&mut core), 0);
+    assert!(!path.join("new").exists());
+    let log = core.ask(json!({"id": 6, "do": "log", "repo": repo, "limit": 10})).unwrap();
+    assert!(log["commits"].as_array().unwrap().iter().all(|c| c["stash"].is_null()));
+    core.ask(json!({"id": 7, "do": "unstash", "repo": repo, "commit": discarded["commit"]})).unwrap();
+    assert_eq!(fs::read_to_string(path.join("a")).unwrap(), "2\n");
+    assert!(path.join("new").exists());
+
+    // Only some files: an odd name and an untracked one go, the rest stays.
+    fs::write(path.join("[id]"), "odd\n").unwrap();
+    let some = json!([{"path": "[id]", "untracked": true}, {"path": "a"}]);
+    core.ask(json!({"id": 8, "do": "discard", "repo": repo, "files": some})).unwrap();
+    assert!(!path.join("[id]").exists());
+    assert_eq!(fs::read_to_string(path.join("a")).unwrap(), "1\n");
+    assert!(path.join("new").exists());
+    core.ask(json!({"id": 9, "do": "stash", "repo": repo, "files": [{"path": "new", "untracked": true}]})).unwrap();
+    assert_eq!(files(&mut core), 0);
+}
+
+#[test]
+fn commit_menu_actions() {
+    let mut core = Core::start("menu");
+    let path = core.dir.join("app");
+    fs::create_dir(&path).unwrap();
+    let repo = path.to_str().unwrap().to_string();
+    core.git(&path, &["init", "-q"]);
+    let commit = |core: &Core, file: &str, text: &str| {
+        fs::write(path.join(file), text).unwrap();
+        core.git(&path, &["add", file]);
+        core.git(&path, &["commit", "-qm", file]);
+    };
+    let head = |core: &mut Core| core.ask(json!({"id": 0, "do": "status", "repo": repo})).unwrap()["head"].as_str().unwrap().to_string();
+    commit(&core, "a", "1\n");
+    let base = head(&mut core);
+    commit(&core, "b", "1\n");
+    let second = head(&mut core);
+
+    core.ask(json!({"id": 1, "do": "create_tag", "repo": repo, "name": "v1", "commit": base, "message": "first"})).unwrap();
+    core.ask(json!({"id": 2, "do": "create_branch", "repo": repo, "name": "side", "commit": base, "switch": true})).unwrap();
+    assert!(core.ask(json!({"id": 3, "do": "create_branch", "repo": repo, "name": "-x", "commit": base, "switch": false})).is_err());
+
+    // Cherry-pick the second commit onto side, then revert it.
+    core.ask(json!({"id": 4, "do": "cherry_pick", "repo": repo, "commit": second})).unwrap();
+    assert!(path.join("b").exists());
+    let picked = head(&mut core);
+    core.ask(json!({"id": 5, "do": "revert", "repo": repo, "commit": picked})).unwrap();
+    assert!(!path.join("b").exists());
+
+    // A conflicting cherry-pick can be aborted.
+    commit(&core, "a", "side\n");
+    core.git(&path, &["switch", "-q", "main"]);
+    commit(&core, "a", "main\n");
+    let main = head(&mut core);
+    core.git(&path, &["switch", "-q", "side"]);
+    assert!(core.ask(json!({"id": 6, "do": "cherry_pick", "repo": repo, "commit": main})).is_err());
+    assert_eq!(core.ask(json!({"id": 7, "do": "status", "repo": repo})).unwrap()["merging"], json!(true));
+    core.ask(json!({"id": 8, "do": "abort", "repo": repo})).unwrap();
+    assert_eq!(core.ask(json!({"id": 9, "do": "status", "repo": repo})).unwrap()["merging"], json!(false));
+
+    core.ask(json!({"id": 10, "do": "reset", "repo": repo, "commit": base, "mode": "hard"})).unwrap();
+    assert_eq!(head(&mut core), base);
+    core.ask(json!({"id": 11, "do": "detach", "repo": repo, "commit": second})).unwrap();
+    assert_eq!(core.ask(json!({"id": 12, "do": "status", "repo": repo})).unwrap()["branch"], Value::Null);
+
+    // A dropped stash comes back.
+    fs::write(path.join("a"), "stash\n").unwrap();
+    let stashed = core.ask(json!({"id": 13, "do": "stash", "repo": repo})).unwrap()["commit"].clone();
+    core.ask(json!({"id": 14, "do": "drop_stash", "repo": repo, "commit": stashed})).unwrap();
+    assert!(core.ask(json!({"id": 15, "do": "apply_stash", "repo": repo, "commit": stashed})).unwrap_err().contains("gone"));
+    core.ask(json!({"id": 16, "do": "restore_stash", "repo": repo, "commit": stashed, "message": "back"})).unwrap();
+    core.ask(json!({"id": 17, "do": "apply_stash", "repo": repo, "commit": stashed})).unwrap();
+    assert_eq!(fs::read_to_string(path.join("a")).unwrap(), "stash\n");
+}

@@ -11,11 +11,19 @@ export interface Toast {
   undo?: () => void
 }
 
-interface Action {
+/** What git printed, with a way back that is only known once the action ran. */
+export interface Done {
+  text: string
+  undo: () => Promise<string>
+}
+
+export interface Action {
   name: string
   /** Resolves to what git printed, or to null if there is nothing to report. */
-  run: () => Promise<string | null>
+  run: () => Promise<string | null | Done>
   undo?: () => Promise<string>
+  /** Runs in the background: no toast, not even when it fails. */
+  quiet?: boolean
 }
 
 export const ToastContext = createContext<(text: string, error?: boolean, undo?: () => void) => void>(() => {})
@@ -78,9 +86,13 @@ export function useAction(repo: Repo) {
   const { mutate, mutateAsync, variables } = useMutation({
     mutationKey: key,
     mutationFn: (action: Action) => action.run(),
-    onSuccess: (output, { name, undo }) =>
-      output !== null && toast(output ? `${name}\n${output}` : `${name}: done`, false, undo && (() => mutate({ name: `Undo “${name}”`, run: undo }))),
-    onError: (e, { name }) => toast(`${name} failed\n${errorText(e)}`, true),
+    onSuccess: (result, { name, undo, quiet }) => {
+      if (result === null || quiet) return
+      const output = typeof result === "string" ? result : result.text
+      const back = typeof result === "string" ? undo : result.undo
+      toast(output ? `${name}\n${output}` : `${name}: done`, false, back && (() => mutate({ name: `Undo “${name}”`, run: back })))
+    },
+    onError: (e, { name, quiet }) => !quiet && toast(`${name} failed\n${errorText(e)}`, true),
     onSettled: () => client.invalidateQueries({ queryKey: repoKey(repo) }),
   })
   return { run: mutate, runAsync: mutateAsync, running, name: running ? variables?.name : undefined }

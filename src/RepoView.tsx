@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { git, type Diverged, type Host, type Log, type Repo } from "./api"
 import { Branches } from "./Branches"
 import { Changes } from "./Changes"
@@ -12,6 +12,7 @@ import { errorText, hasCommandKey, isMac } from "./util"
 type View = "branches" | "changes" | "commits" | "search"
 const TABS = ["changes", "commits", "search"] as const
 const PAGE = 1000
+const AUTO_FETCH = 5 * 60_000
 const EMPTY: Log = { commits: [], refs: [] }
 
 export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; repoMenu: ReactNode }) {
@@ -19,6 +20,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
   const [view, setView] = useState<View>("commits")
   const [count, setCount] = useState(PAGE)
   const [commitId, setCommitId] = useState<string>()
+  const [searchText, setSearchText] = useState("")
   const [diverged, setDiverged] = useState<Diverged | null>(null)
   const status = useStatus(repo, online, true)
   const commits = useCommits(repo, count, status.data)
@@ -30,6 +32,18 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
     setDiverged(diverged)
     return diverged ? null : text
   }
+
+  // Fetches in the background, unless something else is running then.
+  const busy = useRef(false)
+  busy.current = action.running
+  const { run } = action
+  useEffect(() => {
+    if (!online) return
+    const timer = setInterval(() => {
+      if (!busy.current) run({ name: "Fetch", run: () => git.fetch(repo), quiet: true })
+    }, AUTO_FETCH)
+    return () => clearInterval(timer)
+  }, [online, repo, run])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,7 +90,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
           <button className={action.name === "Push" ? "busy-up" : ""} disabled={blocked || detached} onClick={() => action.run({ name: "Push", run: () => git.push(repo) })}>
             <Icon name="push" size={15} />Push{!!data?.ahead && <em key={data.ahead} className="pop">{data.ahead}</em>}
           </button>
-          <button className={action.name === "Fetch" ? "busy-spin" : ""} data-tip="Fetch from all remotes" aria-label="Fetch" disabled={blocked} onClick={() => action.run({ name: "Fetch", run: () => git.fetch(repo) })}>
+          <button className={action.name === "Fetch" ? "busy-spin" : ""} data-tip="Fetch from all remotes\nAlso runs by itself every 5 minutes" aria-label="Fetch" disabled={blocked} onClick={() => action.run({ name: "Fetch", run: () => git.fetch(repo) })}>
             <Icon name="fetch" size={15} />
           </button>
         </div>
@@ -94,10 +108,11 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
           : view === "changes" ? <Changes repo={repo} status={data} />
           : commits.error && !commits.data ? <div className="empty error-text">{errorText(commits.error)}</div>
           : !commits.data ? <div className="empty">Loading commits…</div>
-          : view === "search" ? <Search repo={repo} commits={list} refs={refs} count={count} onOpen={id => { setCommitId(id); setView("commits") }} />
+          : view === "search" ? <Search key={searchText} initial={searchText} repo={repo} commits={list} refs={refs} count={count} onOpen={id => { setCommitId(id); setView("commits") }} />
           : !list.length && !changes ? <div className="empty">No commits yet</div>
           : <Commits repo={repo} status={data} commits={list} refs={refs} count={count} onMore={more}
-              selected={commitId} onSelect={setCommitId} onShowChanges={() => setView("changes")} />}
+              selected={commitId} onSelect={setCommitId} onShowChanges={() => setView("changes")}
+              onShowAuthor={author => { setSearchText(author); setView("search") }} />}
       </div>
     </>
   )
