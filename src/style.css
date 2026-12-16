@@ -28,6 +28,7 @@ h2 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 12px
 code { font: .9em var(--mono); background: #ffffff0d; border-radius: 4px; padding: 1px 5px; }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.content[hidden] { display: none; }
 .empty { margin: auto; padding: 24px; color: var(--dim); text-align: center; white-space: pre-wrap; user-select: text; }
 .error-text { color: var(--red); }
 .hint { color: var(--dim); font-size: 13px; margin: 8px 0; }
@@ -39,10 +40,11 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* Sidebar */
 .sidebar { position: relative; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 /* Reading the code of a commit gets the whole window. */
-.sidebar { transition: margin-left var(--slow), visibility var(--slow); }
-.toolbar { transition: padding-left var(--slow); }
-#root:has(.full, .wide) .sidebar { margin-left: calc(-1 * var(--width)); visibility: hidden; }
-.mac #root:has(.full, .wide) .toolbar { padding-left: calc(92px / var(--zoom, 1)); }
+/* It slides with a transform only. The page takes its room at once, so the layout is worked out once, not on every frame. */
+#root { position: relative; }
+.sidebar { transition: transform var(--slow), visibility var(--slow); }
+.wide .sidebar { position: absolute; top: 0; bottom: 0; left: 0; z-index: 5; transform: translateX(-100%); visibility: hidden; }
+.mac.wide .toolbar { padding-left: calc(92px / var(--zoom, 1)); }
 .titlebar { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 16px; }
 .titlebar { gap: 2px; } .titlebar .app-name { margin-right: auto; }
 .app-name { font-weight: 600; color: var(--dim); pointer-events: none; }
@@ -346,7 +348,9 @@ button, .repo, .file, .toast { transition: background var(--fast), color var(--f
   --glass-edge: inset 0 1px 0 #ffffff30, inset 0 0 0 1px #ffffff12, inset 0 -1px 1px #0000003d;
   --glass-blur: blur(22px) saturate(180%);
 }
-body, .full { background: var(--ambient); background-attachment: fixed; }
+/* The light is painted once on a layer of its own: a fixed background would be painted again on every frame. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--ambient); pointer-events: none; will-change: transform; }
+.full { background: var(--ambient); }
 .toolbar { background: linear-gradient(180deg, #ffffff07, #ffffff02); border-bottom-color: #ffffff12; }
 .sidebar { background: #15171ccc; border-right-color: #ffffff10; box-shadow: inset -1px 0 0 #ffffff06; }
 .side { background: #1a1d24b3; }

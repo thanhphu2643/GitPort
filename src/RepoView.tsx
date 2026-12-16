@@ -1,4 +1,4 @@
-import { motion } from "motion/react"
+import { animate, motion } from "motion/react"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { git, type Diverged, type Host, type Log, type Repo } from "./api"
 import { Branches } from "./Branches"
@@ -65,16 +65,25 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ⌘F: to Search, with the box ready to type in; again there, it selects what is typed.
+      if (hasCommandKey(e) && !e.shiftKey && e.key.toLowerCase() === "f" && !document.querySelector("[role=dialog]")) {
+        e.preventDefault()
+        setView("search")
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".content input[type=search]")?.select())
+        return
+      }
       const target = hasCommandKey(e) && !e.shiftKey && TABS[Number(e.key) - 1]
       if (target) {
         e.preventDefault()
         setView(target)
         return
       }
-      // Esc leaves Changes for the commits, as it closes a commit there. In a text field it only leaves the field.
-      if (e.key !== "Escape" || e.defaultPrevented || viewRef.current !== "changes" || document.querySelector("[role=dialog], [role=menu]")) return
+      // Esc leaves Changes and Search for the commits, as it closes a commit there.
+      const from = viewRef.current
+      if (e.key !== "Escape" || e.defaultPrevented || (from !== "changes" && from !== "search") || document.querySelector("[role=dialog], [role=menu]")) return
+      // In the commit message it only leaves the field, so a draft is not left by accident. The search box is there to be left.
       const field = document.activeElement
-      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur()
+      if (from === "changes" && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) field.blur()
       else setView("commits")
     }
     window.addEventListener("keydown", onKey)
@@ -87,6 +96,17 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
   const changes = data?.files.length ?? 0
   const detached = data?.branch === null
   const blocked = !online || !data || action.running
+  const commitsReady = !!data && !!commits.data && (list.length > 0 || changes > 0)
+  const keepCommits = useRef(false)
+  if (view === "commits") keepCommits.current = true
+  const showChanges = useCallback(() => setView("changes"), [])
+  const showAuthor = useCallback((author: string) => { setSearchText(author); setView("search") }, [])
+
+  // Coming back to the kept commits slides them in like any other view.
+  const commitsView = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (view === "commits" && commitsView.current) animate(commitsView.current, { opacity: [0, 1], x: [from.current * 8, 0] }, OPEN)
+  }, [view])
 
   return (
     <>
@@ -101,7 +121,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         </div>
         <div className="tabs" role="tablist">
           {TABS.map((v, i) => (
-            <button key={v} role="tab" aria-selected={view === v} className="tab" data-tip={`${isMac ? "⌘" : "Ctrl+"}${i + 1}`} onClick={() => setView(v)}>
+            <button key={v} role="tab" aria-selected={view === v} className="tab" data-tip={`${isMac ? "⌘" : "Ctrl+"}${i + 1}${v === "search" ? `  or  ${isMac ? "⌘" : "Ctrl+"}F` : ""}`} onClick={() => setView(v)}>
               {view === v && <motion.span className="tab-pill" layoutId={`tab-pill ${repo.host} ${repo.path}`} transition={SPRING} />}
               <Icon name={v} size={15} />{v[0].toUpperCase() + v.slice(1)}
               {v === "changes" && changes > 0 && <em key={changes} className="pop">{changes}</em>}
@@ -126,20 +146,26 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         action.run({ name: how === "merge" ? "Merge" : how === "rebase" ? "Rebase" : `Use ${diverged.upstream}`, run: () => git.reconcile(repo, how) })
       }} />}
       {!online && data && <div className="banner">Not connected. Showing what was loaded last.</div>}
-      <motion.div className="content" key={data ? view : "none"}
-        initial={{ opacity: 0, x: from.current * 8 }} animate={{ opacity: 1, x: 0 }} transition={OPEN}>
-        {error && !data ? <div className="empty error-text">{errorText(error)}</div>
-          : !data ? <div className="empty">{online ? "Loading…" : "Not connected"}</div>
-          : view === "branches" ? <Branches repo={repo} status={data} blocked={blocked} />
-          : view === "changes" ? <Changes repo={repo} status={data} />
-          : commits.error && !commits.data ? <div className="empty error-text">{errorText(commits.error)}</div>
-          : !commits.data ? <div className="empty">Loading commits…</div>
-          : view === "search" ? <Search key={searchText} initial={searchText} repo={repo} commits={list} refs={refs} count={count} onOpen={id => { setCommitId(id); setView("commits") }} />
-          : !list.length && !changes ? <div className="empty">No commits yet</div>
-          : <Commits repo={repo} status={data} commits={list} refs={refs} count={count} onMore={more}
-              selected={commitId} onSelect={setCommitId} onShowChanges={() => setView("changes")}
-              onShowAuthor={author => { setSearchText(author); setView("search") }} />}
-      </motion.div>
+      {/* Commits stays mounted once seen, so coming back to it costs nothing and keeps its place. */}
+      {commitsReady && keepCommits.current && (
+        <div ref={commitsView} className="content" hidden={view !== "commits"}>
+          <Commits active={view === "commits"} repo={repo} status={data} commits={list} refs={refs} count={count} onMore={more}
+            selected={commitId} onSelect={setCommitId} onShowChanges={showChanges} onShowAuthor={showAuthor} />
+        </div>
+      )}
+      {(view !== "commits" || !commitsReady) && (
+        <motion.div className="content" key={data ? view : "none"}
+          initial={{ opacity: 0, x: from.current * 8 }} animate={{ opacity: 1, x: 0 }} transition={OPEN}>
+          {error && !data ? <div className="empty error-text">{errorText(error)}</div>
+            : !data ? <div className="empty">{online ? "Loading…" : "Not connected"}</div>
+            : view === "branches" ? <Branches repo={repo} status={data} blocked={blocked} />
+            : view === "changes" ? <Changes repo={repo} status={data} />
+            : commits.error && !commits.data ? <div className="empty error-text">{errorText(commits.error)}</div>
+            : !commits.data ? <div className="empty">Loading commits…</div>
+            : view === "search" ? <Search key={searchText} initial={searchText} repo={repo} commits={list} refs={refs} count={count} onOpen={id => { setCommitId(id); setView("commits") }} />
+            : <div className="empty">No commits yet</div>}
+        </motion.div>
+      )}
     </>
   )
 }

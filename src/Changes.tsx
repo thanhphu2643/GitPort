@@ -5,6 +5,7 @@ import { WorkingDiff } from "./Diff"
 import { FileList } from "./FileList"
 import { useAction } from "./hooks"
 import { Split } from "./Split"
+import { useWideWindow } from "./layout"
 import { hasCommandKey } from "./util"
 
 // Unfinished messages survive switching views and repos.
@@ -48,6 +49,7 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
     setMessageState(text)
   }
   const action = useAction(repo)
+  useWideWindow(files.length > 0)
 
   if (!files.length) return <div className="empty">No changes in {repo.path}</div>
 
@@ -84,7 +86,7 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
   })
 
   return (
-    <Split className="wide" path={selected.path} side={<>
+    <Split path={selected.path} side={<>
         <div className="changes-head">
         <label className="select-all">
           <input
@@ -104,6 +106,7 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
           files={files}
           selected={selected.path}
           onSelect={p => setSelectedFile(p.path)}
+          arrowKeys
           before={p => (
             <input type="checkbox" aria-label={`Include ${p.path}`} checked={!excluded.has(p.path)} onChange={() => toggle(p.path)} />
           )}

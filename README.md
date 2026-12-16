@@ -29,6 +29,7 @@ only ssh and git.
 - **Search** messages, authors, hashes, branches and file names
 - **Clone and create** repos, also on a server
 - **Reconnects** by itself when the network comes back
+- **Keyboard**: ⌘1–3 for the views, ⌘F to search, ↑ ↓ through files, Esc to go back
 - **Settings** (⌘,) for background fetch, the view a repo opens on, zoom, diff text size, commit times, animations and how long notices stay
 
 | Diffs | Branches |
