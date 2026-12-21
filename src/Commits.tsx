@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { AnimatePresence, motion } from "motion/react"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { loadCommitFiles, type Commit, type Ref, type Repo, type RepoStatus } from "./api"
-import { CommitMenu } from "./CommitMenu"
+import { ChangesMenu, CommitMenu } from "./CommitMenu"
 import { CommitDiff } from "./Diff"
 import { FileList } from "./FileList"
 import { layoutGraph, type GraphRow } from "./graph"
@@ -284,6 +284,9 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
                       <span className="message">{files.length} changed {files.length === 1 ? "file" : "files"}</span>
                       <span className="counts">
                         {countKinds(files).map(([kind, n]) => <span key={kind}>{n}<b className={`type-${kind}`}>{kind}</b></span>)}
+                      </span>
+                      <span className="row-menu" onClick={e => e.stopPropagation()}>
+                        <ChangesMenu repo={repo} count={files.length} />
                       </span>
                     </div>
                   </div>

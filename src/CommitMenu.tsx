@@ -34,6 +34,25 @@ export function Item({ icon, danger, disabled, onClick, children }: {
   )
 }
 
+/** Quick actions on all the changes, from the top of the commit list. */
+export function ChangesMenu({ repo, count }: { repo: Repo; count: number }) {
+  const action = useAction(repo)
+  const files = `${count} ${count === 1 ? "file" : "files"}`
+  const putAway = (name: string, run: typeof git.stash) => action.run({
+    name,
+    run: async () => {
+      const { text, commit } = await run(repo)
+      return { text, undo: () => git.unstash(repo, commit) }
+    },
+  })
+  return (
+    <MoreMenu label="More actions" disabled={action.running}>
+      <Item icon="stash" onClick={() => putAway(`Stash ${files}`, git.stash)}>Stash all changes</Item>
+      <Item icon="discard" danger onClick={() => putAway(`Discard ${files}`, git.discard)}>Discard all changes</Item>
+    </MoreMenu>
+  )
+}
+
 const RESETS: { mode: ResetMode; title: string; text: string }[] = [
   { mode: "soft", title: "Keep the changes staged", text: "--soft" },
   { mode: "mixed", title: "Keep the changes in the files", text: "--mixed" },
