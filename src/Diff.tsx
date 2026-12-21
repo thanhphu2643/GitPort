@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { memo, useMemo, useRef } from "react"
+import { memo, useEffect, useMemo, useRef } from "react"
 import { loadCommitDiff, loadWorkingDiff, type ChangedFile, type Diff, type Repo } from "./api"
 import { languageOf, highlight } from "./highlight"
 import { repoKey } from "./hooks"
@@ -42,6 +42,22 @@ function HunksView({ diff, file }: { diff: Diff; file: string }) {
     estimateSize: () => line,
     overscan: 30,
   })
+  // ← and → scroll long lines sideways; ↑ and ↓ already move through the files.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+      const focus = document.activeElement
+      if (focus instanceof HTMLTextAreaElement || (focus instanceof HTMLInputElement && focus.type !== "checkbox")) return
+      if (document.querySelector("[role=dialog], [role=menu]")) return
+      const el = scroller.current
+      if (!el || !el.offsetParent) return
+      e.preventDefault()
+      el.scrollBy({ left: (e.key === "ArrowLeft" ? -1 : 1) * el.clientWidth * 0.4, behavior: "smooth" })
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
   const widest = useMemo(
     () => rows.reduce((w, r) => Math.max(w, Math.min(MAX_LINE, "title" in r ? r.title.length : r.text.length)), 0),
     [rows],
@@ -52,13 +68,15 @@ function HunksView({ diff, file }: { diff: Diff; file: string }) {
         {virtual.getVirtualItems().map(item => {
           const row = rows[item.index]
           const style = { transform: `translateY(${item.start}px)` }
-          if ("title" in row) return <div key={item.key} className="diff-row diff-header" style={style}>{row.title}</div>
+          if ("title" in row) return <div key={item.key} className="diff-row diff-header" style={style}><span>{row.title}</span></div>
           const { sign, oldNumber, newNumber, text } = row
           return (
             <div key={item.key} className={`diff-row ${sign === "+" ? "added" : sign === "-" ? "removed" : ""}`} style={style}>
-              <span className="num">{oldNumber}</span>
-              <span className="num">{newNumber}</span>
-              <span className="sign">{sign}</span>
+              <span className="line-at">
+                <span className="num">{oldNumber}</span>
+                <span className="num">{newNumber}</span>
+                <span className="sign">{sign}</span>
+              </span>
               {text.length > MAX_LINE
                 ? <span className="code">{text.slice(0, MAX_LINE)} …</span>
                 : <Code text={text} language={language} />}

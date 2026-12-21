@@ -2,14 +2,12 @@ import { useState } from "react"
 import { git, type Repo, type RepoStatus } from "./api"
 import { Item, MoreMenu } from "./CommitMenu"
 import { WorkingDiff } from "./Diff"
+import { draftKey as keyOf, setDraft, useDraft } from "./drafts"
 import { FileList } from "./FileList"
 import { useAction } from "./hooks"
 import { Split } from "./Split"
 import { useWideWindow } from "./layout"
 import { hasCommandKey } from "./util"
-
-// Unfinished messages survive switching views and repos.
-const drafts = new Map<string, string>()
 
 // The files left out survive switching views and repos, and restarts.
 const EXCLUDED = "excluded-files"
@@ -32,7 +30,7 @@ const saveExcluded = (key: string, paths: ReadonlySet<string>) => {
 
 export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
   const { files } = status
-  const draftKey = `${repo.host} ${repo.path}`
+  const draftKey = keyOf(repo)
   // Remember what is left out, so files that appear later are included.
   const [excluded, setExcludedState] = useState(() => loadExcluded(draftKey))
   const setExcluded = (paths: ReadonlySet<string>) => {
@@ -43,11 +41,8 @@ export function Changes({ repo, status }: { repo: Repo; status: RepoStatus }) {
     setExcludedState(kept)
   }
   const [selectedFile, setSelectedFile] = useState<string>()
-  const [message, setMessageState] = useState(drafts.get(draftKey) ?? "")
-  const setMessage = (text: string) => {
-    drafts.set(draftKey, text)
-    setMessageState(text)
-  }
+  const message = useDraft(draftKey)
+  const setMessage = (text: string) => setDraft(draftKey, text)
   const action = useAction(repo)
   useWideWindow(files.length > 0)
 

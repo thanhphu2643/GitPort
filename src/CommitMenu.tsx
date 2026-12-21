@@ -1,6 +1,7 @@
 import { Menu } from "@base-ui/react/menu"
 import { useState, type ReactNode } from "react"
 import { git, type Commit, type Repo, type RepoStatus, type ResetMode } from "./api"
+import { draftKey, getDraft, setDraft } from "./drafts"
 import { ConfirmDialog, MessageDialog, NewRefDialog } from "./Dialogs"
 import { useAction, useToast } from "./hooks"
 import { Icon } from "./icons"
@@ -69,12 +70,22 @@ export function CommitMenu({ repo, commit, status, onShowAuthor }: {
   const pushed = !!status.upstream && status.ahead === 0
   const PUSHED = `This commit is already on ${status.upstream}: after this, pushing needs a force push.`
   const parent = commit.parents[0]
+  const key = draftKey(repo)
   const undoCommit = () => {
     setDialog(undefined)
     action.run({
       name: `Undo commit ${short}`,
-      run: () => git.reset(repo, parent, "soft"),
-      undo: () => git.reset(repo, commit.id, "soft"),
+      // Its message goes back to the commit box, so committing again is one click.
+      run: async () => {
+        const out = await git.reset(repo, parent, "soft")
+        if (!getDraft(key).trim()) setDraft(key, commit.message.trim())
+        return out
+      },
+      undo: async () => {
+        const out = await git.reset(repo, commit.id, "soft")
+        if (getDraft(key) === commit.message.trim()) setDraft(key, "")
+        return out
+      },
     })
   }
   const reword = (message: string) => {
@@ -155,7 +166,7 @@ export function CommitMenu({ repo, commit, status, onShowAuthor }: {
       )}
       {dialog === "undo" && (
         <ConfirmDialog title={`Undo commit ${short}?`} button="Undo commit"
-          text={`Its changes go back to Changes, staged. ${PUSHED}`}
+          text={`Its changes go back to Changes, staged, with its message. ${PUSHED}`}
           onClose={() => setDialog(undefined)} onConfirm={undoCommit} />
       )}
       {dialog === "hard" && (

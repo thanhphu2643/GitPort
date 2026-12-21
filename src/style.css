@@ -240,11 +240,21 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .path { display: flex; align-items: center; gap: 8px; height: 35px; padding: 0 12px 0 8px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--dim); flex: none; }
 .path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .diff { flex: 1; overflow: auto; font: 12px/20px var(--mono); font-feature-settings: "calt" 0; user-select: text; }
+/* Always visible, so long lines can be reached with a mouse too. */
+.diff::-webkit-scrollbar { width: 10px; height: 10px; }
+.diff::-webkit-scrollbar-track { background: transparent; }
+.diff::-webkit-scrollbar-corner { background: transparent; }
+.diff::-webkit-scrollbar-thumb { background: #ffffff26; border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+.diff::-webkit-scrollbar-thumb:hover { background-color: #ffffff40; }
 .diff-row { position: absolute; left: 0; width: 100%; height: 20px; white-space: pre; display: flex; tab-size: 4; }
 .diff-header { background: #2a3144; color: #a3b6dc; padding-left: 12px; }
 .num { width: 46px; flex: none; text-align: right; padding-right: 8px; color: var(--faint); user-select: none; }
 .sign { width: 18px; flex: none; text-align: center; user-select: none; }
 .added { background: #1f4130; } .removed { background: #4a2a30; }
+/* The line numbers stay put while long lines scroll sideways. */
+.line-at { position: sticky; left: 0; z-index: 1; display: flex; flex: none; background: var(--bg); }
+.added .line-at, .removed .line-at { background: inherit; }
+.diff-header > span { position: sticky; left: 12px; }
 
 /* Search */
 .search { flex: 1; min-height: 0; display: flex; flex-direction: column; width: min(900px, 100%); margin: 0 auto; padding: 20px 20px 0; }
