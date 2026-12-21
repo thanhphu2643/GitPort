@@ -60,3 +60,15 @@ export function countKinds(files: { kind: string }[]): [string, number][] {
   for (const { kind } of files) counts.set(kind, (counts.get(kind) ?? 0) + 1)
   return [...counts].sort((a, b) => b[1] - a[1])
 }
+
+const TAB = 4 // also in style.css
+
+/** How many columns a line takes on screen: tabs go to the next stop, wide letters take two. */
+export function columns(text: string): number {
+  let col = 0
+  for (const ch of text) {
+    if (ch === "\t") col += TAB - (col % TAB)
+    else col += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u.test(ch) ? 2 : 1
+  }
+  return col
+}

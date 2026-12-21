@@ -122,7 +122,7 @@ export function CommitMenu({ repo, commit, status, onShowAuthor }: {
     <>
       <MoreMenu label="More actions">
         {commit.stash ? <>
-          <Item icon="apply" disabled={blocked} onClick={() => action.run({ name: `Pop ${commit.stash}`, run: () => git.unstash(repo, commit.id) })}>Pop stash</Item>
+          <Item icon="apply" disabled={blocked} onClick={() => action.run({ name: `Unstash ${commit.stash}`, run: () => git.unstash(repo, commit.id) })}>Unstash</Item>
           <Item icon="apply" disabled={blocked} onClick={() => action.run({ name: `Apply ${commit.stash}`, run: () => git.applyStash(repo, commit.id) })}>Apply stash, keep it</Item>
           <Item icon="trash" danger disabled={action.running} onClick={() => action.run({
             name: `Drop ${commit.stash}`,

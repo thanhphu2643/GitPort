@@ -202,7 +202,7 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .switch:hover:enabled { background: #434958; }
 
 /* Files and diffs */
-.split { flex: 1; min-height: 0; display: flex; }
+.split { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .full { position: absolute; inset: 0; z-index: 2; background: var(--bg); display: flex; }
 .side { flex: none; max-width: calc(100% - 260px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: #1e2129; }
 .split-border { position: relative; flex: none; width: 1px; background: var(--line); }

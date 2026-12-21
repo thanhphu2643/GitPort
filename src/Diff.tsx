@@ -5,7 +5,7 @@ import { loadCommitDiff, loadWorkingDiff, type ChangedFile, type Diff, type Repo
 import { languageOf, highlight } from "./highlight"
 import { repoKey } from "./hooks"
 import { DIFF_LINE, useSettings } from "./settings"
-import { errorText } from "./util"
+import { columns, errorText } from "./util"
 
 type Row = { title: string } | { sign: string; text: string; oldNumber?: number; newNumber?: number }
 
@@ -59,12 +59,12 @@ function HunksView({ diff, file }: { diff: Diff; file: string }) {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
   const widest = useMemo(
-    () => rows.reduce((w, r) => Math.max(w, Math.min(MAX_LINE, "title" in r ? r.title.length : r.text.length)), 0),
+    () => rows.reduce((w, r) => Math.max(w, Math.min(MAX_LINE + 2, columns("title" in r ? r.title : r.text))), 0),
     [rows],
   )
   return (
     <div className="diff" ref={scroller}>
-      <div style={{ height: virtual.getTotalSize(), minWidth: `calc(${widest}ch + 130px)`, position: "relative" }}>
+      <div style={{ height: virtual.getTotalSize(), minWidth: `calc(${widest + 2}ch + 140px)`, position: "relative" }}>
         {virtual.getVirtualItems().map(item => {
           const row = rows[item.index]
           const style = { transform: `translateY(${item.start}px)` }
