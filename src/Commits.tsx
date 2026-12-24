@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useVirtualizer } from "@tanstack/react-virtual"
 import { AnimatePresence, motion } from "motion/react"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { loadCommitFiles, type Commit, type Ref, type Repo, type RepoStatus } from "./api"
@@ -10,7 +9,7 @@ import { layoutGraph, type GraphRow } from "./graph"
 import { repoKey, useToast } from "./hooks"
 import { Icon } from "./icons"
 import { useWideWindow } from "./layout"
-import { CLOSE, EASE, OPEN, reduceMotion } from "./motion"
+import { CLOSE, OPEN, reduceMotion } from "./motion"
 import { Split } from "./Split"
 import { useSettings } from "./settings"
 import { colorFor, countKinds, errorText, initials, pastel, timeText } from "./util"
@@ -20,10 +19,24 @@ const CARD = 420 // the most; less when the content is short
 const CARD_SPACE = 40 // around the content of a card: margins, border and padding
 const LANE = 14
 const MAX_LANES = 12
-const ANIMATION = 220 // --open in style.css
-const OPEN_MS = 220
-const CLOSE_MS = 140
+// Everything that moves when a commit opens or closes takes this long, on the same curve,
+// so the pieces stay glued together. Also --move in style.css.
+const MOVE = 300
 const GAP = 8 // above and below a card
+const PAD = 14 // above and below the list
+// Rows beyond the window, kept so those that slide into view are already there.
+const OVERSCAN = 14
+const CHUNK = 6 // the window moves in steps of this many rows, not on every scroll event
+const FIRST_FILES = 40 // more than a card has room for
+
+/** Stretches something from one height to another by scaling: no layout while it moves. */
+function stretch(el: Element | null, from: number, to: number, fade = false) {
+  if (!el || reduceMotion()) return
+  el.animate(
+    [{ transform: `scaleY(${from})`, opacity: 1 }, { transform: `scaleY(${to})`, opacity: fade ? 0 : 1 }],
+    { duration: MOVE, easing: "ease", fill: "forwards" },
+  )
+}
 
 export function Avatar({ name }: { name: string }) {
   return <span className="avatar" style={{ background: pastel(colorFor(name)) }} data-tip={name}>{initials(name)}</span>
@@ -69,16 +82,22 @@ interface RowHandlers {
 
 const NO_REFS: Ref[] = []
 
-const CommitRow = memo(function CommitRow({ commit: c, graphRow, lanes, refs = NO_REFS, top, start, size, open, closing, fresh, repo, status, timeStyle, showBodies, on }: {
+const CommitRow = memo(function CommitRow({ commit: c, graphRow, lanes, refs = NO_REFS, top, y, open, height, ready, ghost, pivot, fresh, repo, status, timeStyle, showBodies, on }: {
   commit: Commit
   graphRow: GraphRow
   lanes: number
   refs?: Ref[]
   top: boolean
-  start: number
-  size: number
+  y: number
   open: boolean
-  closing: boolean
+  /** Of the card, while open. */
+  height: number
+  /** The card has said how high it is; before that nothing is animated. */
+  ready: boolean
+  /** The height of the card this row just closed: its background folds up, the rest is gone at once. */
+  ghost?: number
+  /** Rows below this one are sliding. */
+  pivot: boolean
   fresh: boolean
   repo: Repo
   status: RepoStatus
@@ -89,9 +108,9 @@ const CommitRow = memo(function CommitRow({ commit: c, graphRow, lanes, refs = N
   const [subject, ...rest] = c.message.split("\n")
   const body = rest.join(" ").trim()
   return (
-    <div className={`commit-row ${open ? "open" : ""} ${fresh ? "fresh" : ""}`} style={{ transform: `translateY(${start}px)`, height: size }}
+    <div className={`commit-row ${open ? "open" : ""} ${pivot ? "pivot" : ""} ${fresh ? "fresh" : ""}`} style={{ transform: `translateY(${y}px)`, height: open ? height : ROW }}
       onClick={e => !(e.target as Element).closest(".cell") && on.collapse()}>
-      <Graph row={graphRow} lanes={lanes} />
+      <Graph row={graphRow} lanes={lanes} tail={open ? height - ROW : 0} ready={ready} ghost={ghost ? ghost - ROW : 0} />
       <div className="cell">
         <div className="summary" onClick={() => on.toggle(c.id)} onPointerEnter={() => on.prefetch(c.id)}>
           {/* The toolbar names the current branch; say where it is only if that is not the top. */}
@@ -104,9 +123,8 @@ const CommitRow = memo(function CommitRow({ commit: c, graphRow, lanes, refs = N
           <Avatar name={c.author} />
           <span className="time" data-tip={new Date(c.time * 1000).toLocaleString()}>{timeText(c.time * 1000, timeStyle)}</span>
         </div>
-        {(open || closing) && (
-          <CommitCard repo={repo} status={status} onShowAuthor={on.showAuthor} commit={c} leaving={!open} onClose={() => on.toggle(c.id)} onFile={on.file} onHeight={on.height} />
-        )}
+        {open && <CommitCard repo={repo} status={status} onShowAuthor={on.showAuthor} commit={c} height={height} ready={ready} onClose={() => on.toggle(c.id)} onFile={on.file} onHeight={on.height} />}
+        {!open && !!ghost && <CardGhost key={ghost} height={ghost} />}
       </div>
       {/* Like the space beside the card: a click there folds the open commit. */}
       <span className="gutter" data-tip={open ? "Collapse (Esc)" : undefined}>{open && <Icon name="chevron" size={16} />}</span>
@@ -114,9 +132,17 @@ const CommitRow = memo(function CommitRow({ commit: c, graphRow, lanes, refs = N
   )
 })
 
+/** What is left of a card for the moment after it closes: its background, folding up with the rows below. */
+function CardGhost({ height }: { height: number }) {
+  const back = useRef<HTMLDivElement>(null)
+  const size = height - GAP * 2
+  useLayoutEffect(() => stretch(back.current, 1, (ROW - GAP * 2) / size, true), [size])
+  return <div className="card ghost" style={{ height: size }}><div ref={back} className="card-back" /></div>
+}
+
 const laneX = (lane: number) => lane * LANE + 9
 
-function Graph({ row, lanes }: { row: GraphRow; lanes: number }) {
+function Graph({ row, lanes, tail, ready, ghost }: { row: GraphRow; lanes: number; tail: number; ready: boolean; ghost: number }) {
   const mid = ROW / 2
   // Lines that change lane bend, others are straight.
   const path = (from: number, y1: number, to: number, y2: number) =>
@@ -131,11 +157,26 @@ function Graph({ row, lanes }: { row: GraphRow; lanes: number }) {
         {row.bottom.map((l, i) => <path key={`b${i}`} d={path(l.from, mid, l.to, ROW)} stroke={l.color} />)}
         <circle cx={laneX(row.lane)} cy={mid} r={4.5} fill={row.color} />
       </svg>
-      {/* Continues the lines beside an open card; it has no height otherwise. */}
-      <svg className="graph-tail" width={width}>
-        {row.bottom.map((l, i) => <line key={i} x1={laneX(l.to)} x2={laneX(l.to)} y1="0" y2="100%" stroke={l.color} />)}
-      </svg>
+      {(tail > 0 || ghost > 0) && <GraphTail key={tail > 0 ? "open" : "ghost"} row={row} width={width} height={tail || ghost} ready={ready || !tail} leaving={!tail} />}
     </span>
+  )
+}
+
+/** Continues the lines beside an open card. It grows and shrinks by scaling, in step with the rows below. */
+function GraphTail({ row, width, height, ready, leaving }: { row: GraphRow; width: number; height: number; ready: boolean; leaving: boolean }) {
+  const svg = useRef<SVGSVGElement>(null)
+  const shown = useRef(0)
+  useLayoutEffect(() => {
+    if (!ready) return
+    const from = shown.current
+    shown.current = leaving ? 0 : height
+    if (leaving) stretch(svg.current, 1, 0)
+    else if (from !== height) stretch(svg.current, from / height, 1)
+  }, [height, leaving, ready])
+  return (
+    <svg ref={svg} className="graph-tail" width={width} height={height}>
+      {row.bottom.map((l, i) => <line key={i} x1={laneX(l.to)} x2={laneX(l.to)} y1="0" y2={height} stroke={l.color} />)}
+    </svg>
   )
 }
 
@@ -164,77 +205,106 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
   const { files } = status
   const { timeStyle, showBodies } = useSettings()
   const first = files.length ? 1 : 0
+  const total = commits.length + first
   const [file, setFile] = useState<string>()
-  const [cardHeight, setCardHeight] = useState(CARD)
+  // The height the open card asked for. Until it has, the card is laid out but nothing moves yet.
+  const [card, setCard] = useState<{ id?: string; height: number }>({ height: CARD })
+  const ready = !!selected && card.id === selected
+  const cardHeight = ready ? card.height : CARD
 
   const selectedRow = selected ? commits.findIndex(c => c.id === selected) : -1
   const openIndex = selectedRow === -1 ? -1 : selectedRow + first
+  const extra = openIndex === -1 ? 0 : cardHeight - ROW
 
-  // Keeps the card that is closing on screen until it has folded up.
-  const [closing, setClosing] = useState<string>()
-  const previous = useRef(selected)
+  // The card that just closed leaves its background behind for one move. Known in the same render
+  // as the change, so nothing blinks in between.
+  const [was, setWas] = useState({ selected, cardHeight })
+  const [ghost, setGhost] = useState<{ id: string; height: number }>()
+  if (was.selected !== selected) {
+    setWas({ selected, cardHeight })
+    setGhost(was.selected && !reduceMotion() ? { id: was.selected, height: was.cardHeight } : undefined)
+  } else if (was.cardHeight !== cardHeight) setWas({ selected, cardHeight })
   useEffect(() => {
-    const before = previous.current
-    previous.current = selected
-    if (!before || before === selected) return
-    setClosing(before)
-    const timer = setTimeout(() => setClosing(undefined), ANIMATION)
+    if (!ghost) return
+    const timer = setTimeout(() => setGhost(undefined), MOVE + 50)
     return () => clearTimeout(timer)
-  }, [selected])
+  }, [ghost])
+  const ghostRow = ghost ? commits.findIndex(c => c.id === ghost.id) : -1
+
+  // Where each row is: all the same height, but for the open one.
+  const yOf = (i: number) => PAD + i * ROW + (openIndex !== -1 && i > openIndex ? extra : 0)
+  const rowAt = (y: number) => {
+    const i = Math.floor((y - PAD) / ROW)
+    return openIndex !== -1 && i > openIndex ? Math.max(openIndex, Math.floor((y - PAD - extra) / ROW)) : i
+  }
+
+  // Only the rows near the window exist. The window moves in steps, so most scrolling draws nothing again.
+  const [view, setView] = useState({ top: 0, height: 900 })
+  useLayoutEffect(() => {
+    const list = scroller.current!
+    const read = () => {
+      const top = Math.floor(list.scrollTop / (CHUNK * ROW)) * CHUNK * ROW
+      const height = list.clientHeight
+      setView(v => (v.top === top && v.height === height ? v : { top, height }))
+    }
+    read()
+    list.addEventListener("scroll", read, { passive: true })
+    const observer = new ResizeObserver(read)
+    observer.observe(list)
+    return () => {
+      list.removeEventListener("scroll", read)
+      observer.disconnect()
+    }
+  }, [])
+  const from = Math.max(0, rowAt(view.top) - OVERSCAN)
+  const to = Math.min(total - 1, rowAt(view.top + view.height + CHUNK * ROW) + OVERSCAN)
+
+  // Keep the open card in view when it opens or gets its real height, not when new commits move it.
+  const seen = useRef<{ selected?: string; cardHeight: number }>(undefined)
+  useLayoutEffect(() => {
+    const before = seen.current
+    const list = scroller.current
+    if (openIndex !== -1 && !ready) return
+    seen.current = { selected, cardHeight }
+    if (!list || openIndex === -1 || (before && before.selected === selected && before.cardHeight === cardHeight)) return
+    const top = yOf(openIndex)
+    const room = list.clientHeight
+    if (!before) list.scrollTop = top - Math.max(PAD, (room - cardHeight) / 2)
+    else if (top - PAD < list.scrollTop) list.scrollTo({ top: top - PAD, behavior: reduceMotion() ? "auto" : "smooth" })
+    else if (top + cardHeight + PAD > list.scrollTop + room) {
+      list.scrollTo({ top: Math.min(top - PAD, top + cardHeight + PAD - room), behavior: reduceMotion() ? "auto" : "smooth" })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, cardHeight, openIndex, ready])
 
   // While rows slide under a still pointer, WebKit keeps the hover on the old row and moves it late,
-  // so hover looks and prefetching wait until they have settled.
+  // so the rows that slide show no hover, and load nothing, until they have settled.
   const moving = useRef(false)
+  const settled = useRef(selected)
   useLayoutEffect(() => {
     const list = scroller.current
-    if (!list || previous.current === undefined && !selected) return
+    if (!list || settled.current === selected) return
+    settled.current = selected
     moving.current = true
     list.classList.add("moving")
     const timer = setTimeout(() => {
       moving.current = false
       list.classList.remove("moving")
-    }, ANIMATION + 60)
+    }, MOVE + 40)
     return () => clearTimeout(timer)
   }, [selected])
+  // The first row that stays where it is; all below it slide.
+  const pivot = Math.min(selectedRow === -1 ? Infinity : selectedRow, ghostRow === -1 ? Infinity : ghostRow)
 
   // Commits that arrive later fade in. Scrolling must not replay that, so remember all.
   const known = useRef<Set<string>>(undefined)
   const fresh = useMemo(() => {
-    const seen = known.current
-    const added = new Set(seen ? commits.slice(0, 50).filter(c => !seen.has(c.id)).map(c => c.id) : [])
-    return added
+    const before = known.current
+    return new Set(before ? commits.slice(0, 50).filter(c => !before.has(c.id)).map(c => c.id) : [])
   }, [commits])
   useEffect(() => {
     known.current = new Set(commits.map(c => c.id))
   }, [commits])
-
-  const virtual = useVirtualizer({
-    count: commits.length + first,
-    getScrollElement: () => scroller.current,
-    estimateSize: i => (i === openIndex ? cardHeight : ROW),
-    // Enough for the rows that slide in or out of view when a card opens or closes.
-    overscan: 14,
-    paddingStart: 14,
-    paddingEnd: 14,
-  })
-
-  const mounted = useRef(false)
-  useLayoutEffect(() => {
-    virtual.measure()
-    if (openIndex !== -1) {
-      virtual.scrollToIndex(openIndex, { align: mounted.current ? "auto" : "center", behavior: mounted.current ? "smooth" : "auto" })
-    }
-    mounted.current = true
-    // Only when a card opens or closes, not when new commits move it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected])
-  useLayoutEffect(() => {
-    virtual.measure()
-    // The card got its real height: keep all of it in view.
-    if (openIndex !== -1) virtual.scrollToIndex(openIndex, { align: "auto", behavior: "smooth" })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cardHeight])
-  useLayoutEffect(() => virtual.measure(), [virtual, openIndex])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -248,13 +318,10 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
 
   useWideWindow(active && !!file && selectedRow !== -1)
 
-  const items = virtual.getVirtualItems()
-  const last = items[items.length - 1]?.index ?? 0
   const hasMore = commits.length >= count
-
   useEffect(() => {
-    if (hasMore && last >= commits.length - 50) onMore()
-  }, [hasMore, last, commits.length, onMore])
+    if (hasMore && to >= total - 50) onMore()
+  }, [hasMore, to, total, onMore])
 
   // Load the files of a commit as the pointer reaches it, so its card opens at its full height in one move.
   const client = useQueryClient()
@@ -275,52 +342,53 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
   }
 
   // Rows get the same handlers on every render, so a row draws again only when it changes.
-  const latest = useRef({ toggle, collapse, prefetch, onShowAuthor })
-  latest.current = { toggle, collapse, prefetch, onShowAuthor }
+  const latest = useRef({ toggle, collapse, prefetch, onShowAuthor, selected })
+  latest.current = { toggle, collapse, prefetch, onShowAuthor, selected }
   const handlers = useMemo<RowHandlers>(() => ({
     toggle: id => latest.current.toggle(id),
     collapse: () => latest.current.collapse(),
     prefetch: id => latest.current.prefetch(id),
     showAuthor: author => latest.current.onShowAuthor(author),
     file: setFile,
-    height: setCardHeight,
+    height: height => setCard(c => (c.id === latest.current.selected && c.height === height ? c : { id: latest.current.selected, height })),
   }), [])
+
+  const rows = []
+  for (let index = from; index <= to; index++) {
+    const i = index - first
+    if (i < 0) {
+      rows.push(
+        <div key="wip" className="commit-row" style={{ transform: `translateY(${yOf(index)}px)`, height: ROW }} onClick={e => (e.target as Element).closest(".cell") ? onShowChanges() : collapse()}>
+          <span className="graph" style={{ width: lanes * LANE + 6 }}><span className="wip-dot" /></span>
+          <div className="cell">
+            <div className="summary">
+              <span className="message">{files.length} changed {files.length === 1 ? "file" : "files"}</span>
+              <span className="counts">
+                {countKinds(files).map(([kind, n]) => <span key={kind}>{n}<b className={`type-${kind}`}>{kind}</b></span>)}
+              </span>
+              <span className="row-menu" onClick={e => e.stopPropagation()}>
+                <ChangesMenu repo={repo} count={files.length} />
+              </span>
+            </div>
+          </div>
+          <span className="gutter" />
+        </div>,
+      )
+      continue
+    }
+    const c = commits[i]
+    rows.push(
+      <CommitRow key={c.id} commit={c} graphRow={graph.rows[i]} lanes={lanes} refs={refsOf.get(c.id)} top={i === 0}
+        y={yOf(index)} open={c.id === selected} height={c.id === selected ? cardHeight : 0} ready={ready} ghost={i === ghostRow ? ghost!.height : undefined}
+        pivot={i === pivot} fresh={fresh.has(c.id)}
+        repo={repo} status={status} timeStyle={timeStyle} showBodies={showBodies} on={handlers} />,
+    )
+  }
 
   return (
     <div className="commits">
-      {/* Rows close faster than they open. */}
-      <div className={`commit-list ${file && commit ? "behind" : ""} ${selected ? "" : "folding"}`} ref={scroller}>
-        <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
-          {items.map(item => {
-            const style = { transform: `translateY(${item.start}px)`, height: item.size }
-            const i = item.index - first
-            if (i < 0) {
-              return (
-                <div key="wip" className="commit-row" style={style} onClick={e => (e.target as Element).closest(".cell") ? onShowChanges() : collapse()}>
-                  <span className="graph" style={{ width: lanes * LANE + 6 }}><span className="wip-dot" /></span>
-                  <div className="cell">
-                    <div className="summary">
-                      <span className="message">{files.length} changed {files.length === 1 ? "file" : "files"}</span>
-                      <span className="counts">
-                        {countKinds(files).map(([kind, n]) => <span key={kind}>{n}<b className={`type-${kind}`}>{kind}</b></span>)}
-                      </span>
-                      <span className="row-menu" onClick={e => e.stopPropagation()}>
-                        <ChangesMenu repo={repo} count={files.length} />
-                      </span>
-                    </div>
-                  </div>
-                  <span className="gutter" />
-                </div>
-              )
-            }
-            const c = commits[i]
-            return (
-              <CommitRow key={c.id} commit={c} graphRow={graph.rows[i]} lanes={lanes} refs={refsOf.get(c.id)} top={i === 0}
-                start={item.start} size={item.size} open={c.id === selected} closing={c.id === closing} fresh={fresh.has(c.id)}
-                repo={repo} status={status} timeStyle={timeStyle} showBodies={showBodies} on={handlers} />
-            )
-          })}
-        </div>
+      <div className={`commit-list ${file && commit ? "behind" : ""}`} ref={scroller}>
+        <div style={{ height: PAD * 2 + total * ROW + extra, position: "relative" }}>{rows}</div>
       </div>
       <AnimatePresence>{file && commit && (
         <CommitFiles key="files" active={active} repo={repo} status={status} onShowAuthor={onShowAuthor} commit={commit} file={file} onFile={setFile} onClose={() => setFile(undefined)} />
@@ -353,12 +421,14 @@ function CommitHeader({ commit }: { commit: Commit }) {
   )
 }
 
-function CommitCard({ repo, status, onShowAuthor, commit, leaving, onClose, onFile, onHeight }: {
+function CommitCard({ repo, status, onShowAuthor, commit, height, ready, onClose, onFile, onHeight }: {
   repo: Repo
   status: RepoStatus
   onShowAuthor: (author: string) => void
   commit: Commit
-  leaving: boolean
+  /** As the list has it; the card says what it needs with onHeight. */
+  height: number
+  ready: boolean
   onClose: () => void
   onFile: (path: string) => void
   onHeight: (height: number) => void
@@ -367,40 +437,34 @@ function CommitCard({ repo, status, onShowAuthor, commit, leaving, onClose, onFi
   const head = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const back = useRef<HTMLDivElement>(null)
-  // The card takes its full size at once; only its background grows, which needs no layout.
-  const [height, setHeight] = useState(CARD)
   useLayoutEffect(() => {
-    if (leaving) return
-    const measure = () => {
-      const next = Math.min(CARD, head.current!.offsetHeight + body.current!.offsetHeight + CARD_SPACE)
-      setHeight(next)
-      onHeight(next)
-    }
+    const measure = () => onHeight(Math.min(CARD, head.current!.offsetHeight + body.current!.offsetHeight + CARD_SPACE))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(head.current!)
     observer.observe(body.current!)
     return () => observer.disconnect()
-  }, [leaving, onHeight])
+  }, [onHeight])
+  // A card shows a few files; the rest of a long list comes after it has opened, not in its first frame.
+  const [allFiles, setAllFiles] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setAllFiles(true), MOVE + 100)
+    return () => clearTimeout(timer)
+  }, [])
+  const shownFiles = files && (allFiles ? files : files.slice(0, FIRST_FILES))
+  // The card has its full size at once; only its background grows, from the row it was.
   const size = height - GAP * 2
   const shown = useRef(ROW - GAP * 2)
   useLayoutEffect(() => {
-    const target = leaving ? ROW - GAP * 2 : size
+    if (!ready) return
     const from = shown.current
-    shown.current = target
-    if (from === target || reduceMotion()) return
-    back.current?.animate(
-      // A closing card also fades, so its edge does not linger over the rows sliding up.
-      [{ transform: `scaleY(${from / size})`, opacity: 1 }, { transform: `scaleY(${target / size})`, opacity: leaving ? 0 : 1 }],
-      { duration: leaving ? CLOSE_MS : OPEN_MS, easing: `cubic-bezier(${EASE.join(",")})`, fill: "forwards" },
-    )
-  }, [size, leaving])
+    shown.current = size
+    if (from !== size) stretch(back.current, from / size, 1)
+  }, [size, ready])
   return (
-    <div className="card" style={{ height: size }} inert={leaving}>
+    <div className="card" style={{ height: size }}>
       <div ref={back} className="card-back" />
-      <motion.div className="card-body"
-        initial={{ opacity: 0, y: -4 }}
-        animate={leaving ? { opacity: 0, transition: { duration: 0.08 } } : { opacity: 1, y: 0, transition: { ...OPEN, delay: 0.04 } }}>
+      <div className="card-body">
         <div className="card-buttons">
           <CommitMenu repo={repo} commit={commit} status={status} onShowAuthor={onShowAuthor} />
           {!!files?.length && <button className="icon" data-tip="Show the changes" aria-label="Show the changes" onClick={() => onFile(files[0].path)}><Icon name="expand" size={16} /></button>}
@@ -412,9 +476,9 @@ function CommitCard({ repo, status, onShowAuthor, commit, leaving, onClose, onFi
           {error && <p className="error-text">{errorText(error)}</p>}
           {!files && !error && <p className="hint">Loading files…</p>}
           {files?.length === 0 && <p className="hint">This commit changes no files</p>}
-          {files && <FileList files={files} onSelect={f => onFile(f.path)} />}
+          {shownFiles && <FileList files={shownFiles} onSelect={f => onFile(f.path)} />}
         </div></div>
-      </motion.div>
+      </div>
     </div>
   )
 }

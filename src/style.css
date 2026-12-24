@@ -5,8 +5,10 @@
   --line: #353945; --edge: #454a58; --hover: #2c303a; --select: #363b48;
   --text: #f5f6fa; --dim: #b4b9c7; --faint: #8d93a3;
   --accent: #4fd6c0; --on-accent: #052a24; --red: #ff8a80; --yellow: #ffd166; --green: #8be39b;
-  --ease: cubic-bezier(.22, 1, .36, 1); --open: .22s var(--ease); --close: .14s var(--ease);
+  --ease: cubic-bezier(.25, .1, .25, 1); --open: .26s var(--ease); --close: .2s var(--ease);
   --slow: var(--open); --fast: .15s ease;
+  /* A commit opening or closing: every piece moves this long on this curve, as in Commits.tsx. */
+  --move: .3s ease;
   --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   --shadow: 0 1px 2px #0004, 0 12px 32px #0006;
   font: 14px/1.45 "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -147,8 +149,8 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .row-menu .icon { width: 26px; height: 26px; }
 /* Each row keeps its own layer. Made only when a slide starts, the layers come up a frame late
    and the graph blinks out for that frame. */
-.commit-row { transition: transform var(--open); will-change: transform; }
-.folding .commit-row { transition-duration: .14s; }
+.commit-row { transition: transform var(--move); will-change: transform; }
+.commit-row.open { z-index: 1; }
 .commit-list { transition: opacity var(--fast); overflow-anchor: none; }
 .commit-list.behind { opacity: 0; pointer-events: none; }
 .labels { display: flex; gap: 5px; min-width: 0; max-width: 40%; flex: none; }
@@ -157,14 +159,18 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .label svg { flex: none; }
 .label-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell { position: relative; flex: 1; min-width: 0; height: 100%; }
-.summary { height: 36px; display: flex; align-items: center; gap: 10px; border-radius: 8px; padding: 0 8px; transition: background var(--fast), opacity var(--fast); }
-.open .summary { opacity: 0; }
+.summary { height: 36px; display: flex; align-items: center; gap: 10px; border-radius: 8px; padding: 0 8px; transition: background var(--fast); }
+.open .summary { visibility: hidden; }
 .summary:hover { background: var(--hover); }
-.moving .summary:hover { background: none; }
-.moving .summary:hover .row-menu:not(:focus-within) { opacity: 0; }
+/* Only the rows that slide: those below the one that opened or closed. */
+.moving .pivot ~ .commit-row .summary:hover { background: none; }
+.moving .pivot ~ .commit-row .summary:hover .row-menu:not(:focus-within) { opacity: 0; }
 .card { position: absolute; top: 8px; left: 0; right: 0; }
 /* Grows by scaling, like a picture: no layout while it moves. */
 .card-back { position: absolute; inset: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); transform-origin: top; will-change: transform; pointer-events: none; }
+.card.ghost { pointer-events: none; }
+/* Shows once the background has room for it. */
+.card-body { animation: card-in var(--move) both; }
 .card-body { position: relative; height: 100%; padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; }
 .card .meta, .detail-head .meta { font-size: 13px; padding-right: 90px; margin-bottom: 10px; }
 .card .avatar { width: 30px; height: 30px; font-size: 11px; }
@@ -178,9 +184,9 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .avatar { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #111; font-size: 9px; font-weight: 700; }
 .wip-dot { width: 11px; height: 11px; margin: 13px 0 0 4px; border: 2px dotted var(--dim); border-radius: 50%; }
 .counts { display: flex; gap: 8px; }
-.graph { flex: none; height: 100%; display: flex; flex-direction: column; }
+.graph { position: relative; flex: none; }
 .graph svg { flex: none; overflow: hidden; display: block; }
-.graph .graph-tail { flex: 1 1 0; min-height: 0; height: 0; }
+.graph .graph-tail { position: absolute; top: 36px; left: 0; transform-origin: top; will-change: transform; }
 .graph path, .graph line { fill: none; stroke-width: 1.5; }
 .time { width: 104px; flex: none; text-align: right; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -352,6 +358,9 @@ button, .repo, .file, .toast { transition: background var(--fast), color var(--f
 .busy-down svg { animation: nudge .5s ease infinite alternate; --by: 4px; }
 .zoom-hud { position: fixed; left: 50%; top: 50%; translate: -50% -50%; background: #000b; border-radius: 12px; padding: 12px 22px; font-size: 22px; font-weight: 600; z-index: 30; pointer-events: none; animation: hud .9s ease forwards; }
 @keyframes fade { from { opacity: 0; } }
+@keyframes card-in { 0%, 30% { opacity: 0; } }
+@keyframes view-in { from { opacity: 0; transform: translateX(var(--from, 0)); } }
+.content.enter { animation: view-in .2s ease; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
 @keyframes toast-in { from { opacity: 0; transform: translateX(30px); } }
 @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.18); } }

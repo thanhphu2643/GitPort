@@ -1,5 +1,5 @@
-import { animate, motion } from "motion/react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { motion } from "motion/react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { git, type Diverged, type Host, type Log, type Repo } from "./api"
 import { Branches } from "./Branches"
 import { Changes } from "./Changes"
@@ -7,7 +7,7 @@ import { Commits } from "./Commits"
 import { DivergedDialog } from "./Dialogs"
 import { useAction, useCommits, useStatus } from "./hooks"
 import { Icon } from "./icons"
-import { OPEN, SPRING, reduceMotion } from "./motion"
+import { SPRING, reduceMotion } from "./motion"
 import { Search } from "./Search"
 import { getSettings, useSettings } from "./settings"
 import { errorText, hasCommandKey, isMac } from "./util"
@@ -106,7 +106,12 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
   const commitsView = useRef<HTMLDivElement>(null)
   // Before paint, so it does not flash in at full strength first.
   useLayoutEffect(() => {
-    if (view === "commits" && commitsView.current && !reduceMotion()) animate(commitsView.current, { opacity: [0, 1], x: [from.current * 8, 0] }, OPEN)
+    if (view === "commits" && commitsView.current && !reduceMotion()) {
+      commitsView.current.animate(
+        [{ opacity: 0, transform: `translateX(${from.current * 8}px)` }, { opacity: 1, transform: "none" }],
+        { duration: 200, easing: "ease" },
+      )
+    }
   }, [view])
 
   return (
@@ -155,8 +160,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         </div>
       )}
       {(view !== "commits" || !commitsReady) && (
-        <motion.div className="content" key={data ? view : "none"}
-          initial={{ opacity: 0, x: from.current * 8 }} animate={{ opacity: 1, x: 0 }} transition={OPEN}>
+        <div className="content enter" key={data ? view : "none"} style={{ "--from": `${from.current * 8}px` } as CSSProperties}>
           {error && !data ? <div className="empty error-text">{errorText(error)}</div>
             : !data ? <div className="empty">{online ? "Loading…" : "Not connected"}</div>
             : view === "branches" ? <Branches repo={repo} status={data} blocked={blocked} />
@@ -165,7 +169,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
             : !commits.data ? <div className="empty">Loading commits…</div>
             : view === "search" ? <Search key={searchText} initial={searchText} repo={repo} commits={list} refs={refs} count={count} onOpen={id => { setCommitId(id); setView("commits") }} />
             : <div className="empty">No commits yet</div>}
-        </motion.div>
+        </div>
       )}
     </>
   )
