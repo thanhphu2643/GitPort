@@ -10,7 +10,7 @@ import { layoutGraph, type GraphRow } from "./graph"
 import { repoKey, useToast } from "./hooks"
 import { Icon } from "./icons"
 import { useWideWindow } from "./layout"
-import { CLOSE, OPEN } from "./motion"
+import { CLOSE, EASE, OPEN, reduceMotion } from "./motion"
 import { Split } from "./Split"
 import { useSettings } from "./settings"
 import { colorFor, countKinds, errorText, initials, pastel, timeText } from "./util"
@@ -21,6 +21,9 @@ const CARD_SPACE = 40 // around the content of a card: margins, border and paddi
 const LANE = 14
 const MAX_LANES = 12
 const ANIMATION = 220 // --open in style.css
+const OPEN_MS = 220
+const CLOSE_MS = 140
+const GAP = 8 // above and below a card
 
 export function Avatar({ name }: { name: string }) {
   return <span className="avatar" style={{ background: pastel(colorFor(name)) }} data-tip={name}>{initials(name)}</span>
@@ -179,6 +182,21 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
     return () => clearTimeout(timer)
   }, [selected])
 
+  // While rows slide under a still pointer, WebKit keeps the hover on the old row and moves it late,
+  // so hover looks and prefetching wait until they have settled.
+  const moving = useRef(false)
+  useLayoutEffect(() => {
+    const list = scroller.current
+    if (!list || previous.current === undefined && !selected) return
+    moving.current = true
+    list.classList.add("moving")
+    const timer = setTimeout(() => {
+      moving.current = false
+      list.classList.remove("moving")
+    }, ANIMATION + 60)
+    return () => clearTimeout(timer)
+  }, [selected])
+
   // Commits that arrive later fade in. Scrolling must not replay that, so remember all.
   const known = useRef<Set<string>>(undefined)
   const fresh = useMemo(() => {
@@ -241,6 +259,7 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
   // Load the files of a commit as the pointer reaches it, so its card opens at its full height in one move.
   const client = useQueryClient()
   const prefetch = (id: string) => {
+    if (moving.current) return
     void client.prefetchQuery({ queryKey: filesKey(repo, id), queryFn: () => loadCommitFiles(repo, id), staleTime: 60_000 })
   }
 
@@ -347,32 +366,56 @@ function CommitCard({ repo, status, onShowAuthor, commit, leaving, onClose, onFi
   const { data: files, error } = useFiles(repo, commit)
   const head = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const back = useRef<HTMLDivElement>(null)
+  // The card takes its full size at once; only its background grows, which needs no layout.
+  const [height, setHeight] = useState(CARD)
   useLayoutEffect(() => {
     if (leaving) return
-    const measure = () => onHeight(Math.min(CARD, head.current!.offsetHeight + body.current!.offsetHeight + CARD_SPACE))
+    const measure = () => {
+      const next = Math.min(CARD, head.current!.offsetHeight + body.current!.offsetHeight + CARD_SPACE)
+      setHeight(next)
+      onHeight(next)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(head.current!)
     observer.observe(body.current!)
     return () => observer.disconnect()
   }, [leaving, onHeight])
+  const size = height - GAP * 2
+  const shown = useRef(ROW - GAP * 2)
+  useLayoutEffect(() => {
+    const target = leaving ? ROW - GAP * 2 : size
+    const from = shown.current
+    shown.current = target
+    if (from === target || reduceMotion()) return
+    back.current?.animate(
+      // A closing card also fades, so its edge does not linger over the rows sliding up.
+      [{ transform: `scaleY(${from / size})`, opacity: 1 }, { transform: `scaleY(${target / size})`, opacity: leaving ? 0 : 1 }],
+      { duration: leaving ? CLOSE_MS : OPEN_MS, easing: `cubic-bezier(${EASE.join(",")})`, fill: "forwards" },
+    )
+  }, [size, leaving])
   return (
-    <motion.div className="card" inert={leaving}
-      initial={{ opacity: 0, y: -6 }} animate={leaving ? { opacity: 0, y: 0 } : { opacity: 1, y: 0 }} transition={leaving ? CLOSE : OPEN}>
-      <div className="card-buttons">
-        <CommitMenu repo={repo} commit={commit} status={status} onShowAuthor={onShowAuthor} />
-        {!!files?.length && <button className="icon" data-tip="Show the changes" aria-label="Show the changes" onClick={() => onFile(files[0].path)}><Icon name="expand" size={16} /></button>}
-        <button className="icon" data-tip="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
-      </div>
-      <div ref={head} className="card-head"><CommitHeader commit={commit} /></div>
-      <div className="card-scroll"><div ref={body} className="card-content">
-        <pre>{commit.message.trim()}</pre>
-        {error && <p className="error-text">{errorText(error)}</p>}
-        {!files && !error && <p className="hint">Loading files…</p>}
-        {files?.length === 0 && <p className="hint">This commit changes no files</p>}
-        {files && <FileList files={files} onSelect={f => onFile(f.path)} />}
-      </div></div>
-    </motion.div>
+    <div className="card" style={{ height: size }} inert={leaving}>
+      <div ref={back} className="card-back" />
+      <motion.div className="card-body"
+        initial={{ opacity: 0, y: -4 }}
+        animate={leaving ? { opacity: 0, transition: { duration: 0.08 } } : { opacity: 1, y: 0, transition: { ...OPEN, delay: 0.04 } }}>
+        <div className="card-buttons">
+          <CommitMenu repo={repo} commit={commit} status={status} onShowAuthor={onShowAuthor} />
+          {!!files?.length && <button className="icon" data-tip="Show the changes" aria-label="Show the changes" onClick={() => onFile(files[0].path)}><Icon name="expand" size={16} /></button>}
+          <button className="icon" data-tip="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
+        </div>
+        <div ref={head} className="card-head"><CommitHeader commit={commit} /></div>
+        <div className="card-scroll"><div ref={body} className="card-content">
+          <pre>{commit.message.trim()}</pre>
+          {error && <p className="error-text">{errorText(error)}</p>}
+          {!files && !error && <p className="hint">Loading files…</p>}
+          {files?.length === 0 && <p className="hint">This commit changes no files</p>}
+          {files && <FileList files={files} onSelect={f => onFile(f.path)} />}
+        </div></div>
+      </motion.div>
+    </div>
   )
 }
 

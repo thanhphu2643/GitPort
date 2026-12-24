@@ -51,7 +51,7 @@ function HunksView({ diff, file }: { diff: Diff; file: string }) {
       if (focus instanceof HTMLTextAreaElement || (focus instanceof HTMLInputElement && focus.type !== "checkbox")) return
       if (document.querySelector("[role=dialog], [role=menu]")) return
       const el = scroller.current
-      if (!el || !el.offsetParent) return
+      if (!el || !el.offsetParent || el.closest(".away")) return
       e.preventDefault()
       el.scrollBy({ left: (e.key === "ArrowLeft" ? -1 : 1) * el.clientWidth * 0.4, behavior: "smooth" })
     }

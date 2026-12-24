@@ -28,7 +28,9 @@ h2 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 12px
 code { font: .9em var(--mono); background: #ffffff0d; border-radius: 4px; padding: 1px 5px; }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.content[hidden] { display: none; }
+/* Out of sight but still laid out: showing it again needs no layout. */
+main { position: relative; }
+.content.away { position: absolute; left: 0; right: 0; top: max(44px, 44px / var(--zoom, 1)); bottom: 0; visibility: hidden; pointer-events: none; }
 .empty { margin: auto; padding: 24px; color: var(--dim); text-align: center; white-space: pre-wrap; user-select: text; }
 .error-text { color: var(--red); }
 .hint { color: var(--dim); font-size: 13px; margin: 8px 0; }
@@ -141,7 +143,7 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .row-menu { display: flex; opacity: 0; transition: opacity var(--fast); }
 .summary:hover .row-menu, .row-menu:focus-within, .row-menu:has([data-popup-open]) { opacity: 1; }
 .row-menu .icon { width: 26px; height: 26px; }
-.commit-row { transition: transform var(--open), height var(--open); }
+.commit-row { transition: transform var(--open); }
 .folding .commit-row { transition-duration: .14s; }
 .commit-list { transition: opacity var(--fast); overflow-anchor: none; }
 .commit-list.behind { opacity: 0; pointer-events: none; }
@@ -154,7 +156,12 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .summary { height: 36px; display: flex; align-items: center; gap: 10px; border-radius: 8px; padding: 0 8px; transition: background var(--fast), opacity var(--fast); }
 .open .summary { opacity: 0; }
 .summary:hover { background: var(--hover); }
-.card { position: absolute; inset: 8px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden; }
+.moving .summary:hover { background: none; }
+.moving .summary:hover .row-menu:not(:focus-within) { opacity: 0; }
+.card { position: absolute; top: 8px; left: 0; right: 0; }
+/* Grows by scaling, like a picture: no layout while it moves. */
+.card-back { position: absolute; inset: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); transform-origin: top; will-change: transform; pointer-events: none; }
+.card-body { position: relative; height: 100%; padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; }
 .card .meta, .detail-head .meta { font-size: 13px; padding-right: 90px; margin-bottom: 10px; }
 .card .avatar { width: 30px; height: 30px; font-size: 11px; }
 .card-head, .card-content { display: flow-root; flex: none; }
@@ -356,7 +363,7 @@ button, .repo, .file, .toast { transition: background var(--fast), color var(--f
     radial-gradient(700px 500px at 45% 55%, #3b82f60a, transparent 70%), var(--bg);
   --glass: linear-gradient(135deg, #ffffff1c 0%, #ffffff08 38%, #ffffff03 62%, #ffffff0c 100%), #2b2f3ab8;
   --glass-edge: inset 0 1px 0 #ffffff30, inset 0 0 0 1px #ffffff12, inset 0 -1px 1px #0000003d;
-  --glass-blur: blur(22px) saturate(180%);
+  --glass-blur: blur(8px) saturate(160%);
 }
 /* The light is painted once on a layer of its own: a fixed background would be painted again on every frame. */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--ambient); pointer-events: none; will-change: transform; }
@@ -378,7 +385,7 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: 
 }
 .actions { background: linear-gradient(180deg, #ffffff10, #ffffff04); border-color: #ffffff1a; box-shadow: inset 0 1px 0 #ffffff1f, 0 1px 3px #0003; }
 .actions button + button { border-left-color: #ffffff12; }
-.card { background: linear-gradient(135deg, #ffffff12 0%, #ffffff05 40%, #ffffff02 70%, #ffffff08 100%), #272a34e6; border-color: #ffffff1a; box-shadow: var(--glass-edge), var(--shadow); }
+.card-back { background: linear-gradient(135deg, #ffffff12 0%, #ffffff05 40%, #ffffff02 70%, #ffffff08 100%), #272a34e6; border-color: #ffffff1a; box-shadow: var(--glass-edge), var(--shadow); }
 
 /* Diff text sizes; the line heights are also in settings.ts. */
 [data-diff=small] .diff { font: 11px/18px var(--mono); } [data-diff=small] .diff-row { height: 18px; }

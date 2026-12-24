@@ -1,5 +1,5 @@
 import { animate, motion } from "motion/react"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { git, type Diverged, type Host, type Log, type Repo } from "./api"
 import { Branches } from "./Branches"
 import { Changes } from "./Changes"
@@ -7,7 +7,7 @@ import { Commits } from "./Commits"
 import { DivergedDialog } from "./Dialogs"
 import { useAction, useCommits, useStatus } from "./hooks"
 import { Icon } from "./icons"
-import { OPEN, SPRING } from "./motion"
+import { OPEN, SPRING, reduceMotion } from "./motion"
 import { Search } from "./Search"
 import { getSettings, useSettings } from "./settings"
 import { errorText, hasCommandKey, isMac } from "./util"
@@ -104,8 +104,9 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
 
   // Coming back to the kept commits slides them in like any other view.
   const commitsView = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (view === "commits" && commitsView.current) animate(commitsView.current, { opacity: [0, 1], x: [from.current * 8, 0] }, OPEN)
+  // Before paint, so it does not flash in at full strength first.
+  useLayoutEffect(() => {
+    if (view === "commits" && commitsView.current && !reduceMotion()) animate(commitsView.current, { opacity: [0, 1], x: [from.current * 8, 0] }, OPEN)
   }, [view])
 
   return (
@@ -146,9 +147,9 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
         action.run({ name: how === "merge" ? "Merge" : how === "rebase" ? "Rebase" : `Use ${diverged.upstream}`, run: () => git.reconcile(repo, how) })
       }} />}
       {!online && data && <div className="banner">Not connected. Showing what was loaded last.</div>}
-      {/* Commits stays mounted once seen, so coming back to it costs nothing and keeps its place. */}
+      {/* Commits stays mounted and laid out once seen, so coming back to it costs nothing and keeps its place. */}
       {commitsReady && keepCommits.current && (
-        <div ref={commitsView} className="content" hidden={view !== "commits"}>
+        <div ref={commitsView} className={`content ${view === "commits" ? "" : "away"}`} inert={view !== "commits"}>
           <Commits active={view === "commits"} repo={repo} status={data} commits={list} refs={refs} count={count} onMore={more}
             selected={commitId} onSelect={setCommitId} onShowChanges={showChanges} onShowAuthor={showAuthor} />
         </div>
