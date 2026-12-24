@@ -149,7 +149,7 @@ export function RepoView({ repo, host, repoMenu }: { repo: Repo; host: Host; rep
       {!online && data && <div className="banner">Not connected. Showing what was loaded last.</div>}
       {/* Commits stays mounted and laid out once seen, so coming back to it costs nothing and keeps its place. */}
       {commitsReady && keepCommits.current && (
-        <div ref={commitsView} className={`content ${view === "commits" ? "" : "away"}`} inert={view !== "commits"}>
+        <div ref={commitsView} className={`content kept ${view === "commits" ? "" : "away"}`} inert={view !== "commits"}>
           <Commits active={view === "commits"} repo={repo} status={data} commits={list} refs={refs} count={count} onMore={more}
             selected={commitId} onSelect={setCommitId} onShowChanges={showChanges} onShowAuthor={showAuthor} />
         </div>
