@@ -287,12 +287,42 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
     settled.current = selected
     moving.current = true
     list.classList.add("moving")
+    clearTimeout(unprime.current)
     const timer = setTimeout(() => {
       moving.current = false
-      list.classList.remove("moving")
+      list.classList.remove("moving", "primed")
+      primed.current = 0
     }, MOVE + 40)
     return () => clearTimeout(timer)
   }, [selected])
+
+  // A row slides on a layer of its own. Keeping one per row all the time costs a picture of every row in
+  // memory, and making them in the frame the slide starts shows the graph a frame late. So they are made
+  // just before: as the pointer goes down, or two frames ahead of a change that comes without a press.
+  const primed = useRef(0)
+  const unprime = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const prime = () => {
+    const list = scroller.current
+    if (!list || reduceMotion()) return
+    if (!primed.current) primed.current = performance.now()
+    list.classList.add("primed")
+    clearTimeout(unprime.current)
+    // A press that opened nothing.
+    unprime.current = setTimeout(() => {
+      if (moving.current) return
+      list.classList.remove("primed")
+      primed.current = 0
+    }, 1500)
+  }
+  useEffect(() => () => clearTimeout(unprime.current), [])
+  const latestSelect = useRef<(id?: string) => void>(onSelect)
+  const select = (id?: string) => {
+    const ready = primed.current && performance.now() - primed.current > 34
+    prime()
+    if (ready || reduceMotion()) onSelect(id)
+    else requestAnimationFrame(() => requestAnimationFrame(() => onSelect(id)))
+  }
+  latestSelect.current = select
   // The first row that stays where it is; all below it slide.
   const pivot = Math.min(selectedRow === -1 ? Infinity : selectedRow, ghostRow === -1 ? Infinity : ghostRow)
 
@@ -310,7 +340,7 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
     const onKey = (e: KeyboardEvent) => {
       if (!active || e.key !== "Escape" || !selected || document.querySelector("[role=dialog], [role=menu]")) return
       if (file) setFile(undefined)
-      else onSelect(undefined)
+      else latestSelect.current(undefined)
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -332,13 +362,13 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
 
   const toggle = (id: string) => {
     setFile(undefined)
-    onSelect(id === selected ? undefined : id)
+    select(id === selected ? undefined : id)
   }
   const commit = commits[selectedRow]
   const collapse = () => {
     if (!selected) return
     setFile(undefined)
-    onSelect(undefined)
+    select(undefined)
   }
 
   // Rows get the same handlers on every render, so a row draws again only when it changes.
@@ -387,7 +417,7 @@ export function Commits({ active, repo, status, commits, refs, count, onMore, se
 
   return (
     <div className="commits">
-      <div className={`commit-list ${file && commit ? "behind" : ""}`} ref={scroller}>
+      <div className={`commit-list ${file && commit ? "behind" : ""}`} ref={scroller} onPointerDown={prime}>
         <div style={{ height: PAD * 2 + total * ROW + extra, position: "relative" }}>{rows}</div>
       </div>
       <AnimatePresence>{file && commit && (

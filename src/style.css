@@ -147,9 +147,11 @@ kbd { font: inherit; font-size: 12px; color: var(--faint); margin-left: 24px; }
 .row-menu { display: flex; opacity: 0; transition: opacity var(--fast); }
 .summary:hover .row-menu, .row-menu:focus-within, .row-menu:has([data-popup-open]) { opacity: 1; }
 .row-menu .icon { width: 26px; height: 26px; }
-/* Each row keeps its own layer. Made only when a slide starts, the layers come up a frame late
-   and the graph blinks out for that frame. */
-.commit-row { transition: transform var(--move); will-change: transform; }
+/* A row slides on its own layer. Made in the frame a slide starts, the layers come up a frame late and
+   the graph blinks out; kept all the time, they cost a picture of every row. So the list is primed
+   just before a move (Commits.tsx). */
+.commit-row { transition: transform var(--move); }
+.primed .commit-row { will-change: transform; }
 .commit-row.open { z-index: 1; }
 .commit-list { transition: opacity var(--fast); overflow-anchor: none; }
 .commit-list.behind { opacity: 0; pointer-events: none; }

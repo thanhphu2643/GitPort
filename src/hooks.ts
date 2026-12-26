@@ -57,10 +57,20 @@ export function useHosts(): Host[] {
 
 export const repoKey = (repo: Repo) => [repo.host, repo.path]
 
+// Coming back to the window, the first status of each repo looks for new files at once: they were
+// probably made in the editor just now. The polls after it leave that to the core's own pace.
+const looked = new Set<string>()
+window.addEventListener("focus", () => looked.clear())
+
 export function useStatus(repo: Repo, enabled: boolean, active: boolean) {
   return useQuery({
     queryKey: [...repoKey(repo), "status"],
-    queryFn: () => loadStatus(repo),
+    queryFn: () => {
+      const key = repoKey(repo).join("\n")
+      const fresh = !looked.has(key)
+      looked.add(key)
+      return loadStatus(repo, fresh)
+    },
     enabled,
     refetchInterval: active ? 3_000 : 30_000,
     refetchOnWindowFocus: "always",

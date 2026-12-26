@@ -3,7 +3,12 @@
 use crate::git;
 use serde::Serialize;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
 
 #[derive(Serialize, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -32,9 +37,87 @@ pub struct ChangedFile {
     untracked: bool,
 }
 
-pub fn load(repo: &str) -> Result<Status, String> {
-    let out = git::read(repo, &["status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"])?;
+/// The untracked files of a repo, as the last walk of its working tree found them.
+struct Untracked {
+    files: Vec<String>,
+    at: Instant,
+    took: Duration,
+    walking: bool,
+}
+
+/// Per repo. Finding untracked files walks the whole working tree, which takes seconds in a large
+/// repo while everything else in a status takes a fraction of that, so the walk is not repeated on
+/// every status.
+fn cache() -> &'static Mutex<(u64, HashMap<String, Untracked>)> {
+    static CACHE: OnceLock<Mutex<(u64, HashMap<String, Untracked>)>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// After anything that may have changed a working tree: the next status walks again.
+pub fn forget_untracked() {
+    let mut cache = cache().lock().unwrap();
+    cache.0 += 1;
+    cache.1.clear();
+}
+
+/// A walk is repeated once it is this much older than it took: at once in a small repo, a few
+/// times a minute in one where it takes seconds.
+const REST: u32 = 10;
+const LONGEST_REST: Duration = Duration::from_secs(30);
+
+fn walk(repo: &str) -> Result<Vec<String>, String> {
+    let out = git::read(repo, &["status", "--porcelain=v2", "--untracked-files=all", "-z"])?;
+    Ok(String::from_utf8_lossy(&out).split('\0').filter_map(|e| e.strip_prefix("? ")).map(String::from).collect())
+}
+
+fn walk_and_keep(repo: &str, generation: u64) -> Result<Vec<String>, String> {
+    let start = Instant::now();
+    let result = walk(repo);
+    let mut cache = cache().lock().unwrap();
+    if cache.0 == generation {
+        match &result {
+            Ok(files) => {
+                cache.1.insert(repo.to_string(), Untracked { files: files.clone(), at: Instant::now(), took: start.elapsed(), walking: false });
+            }
+            Err(_) => {
+                cache.1.remove(repo);
+            }
+        }
+    }
+    result
+}
+
+/// The untracked files: found now when `fresh` or not known yet, otherwise as last found, with a
+/// new walk started behind when that is old.
+fn untracked(repo: &str, fresh: bool) -> Result<Vec<String>, String> {
+    let generation = {
+        let mut cache = cache().lock().unwrap();
+        let generation = cache.0;
+        if let Some(known) = cache.1.get_mut(repo).filter(|_| !fresh) {
+            if !known.walking && known.at.elapsed() > (known.took * REST).min(LONGEST_REST) {
+                known.walking = true;
+                let repo = repo.to_string();
+                thread::spawn(move || walk_and_keep(&repo, generation));
+            }
+            // One that was deleted since is gone at once.
+            return Ok(known.files.iter().filter(|f| Path::new(repo).join(f).symlink_metadata().is_ok()).cloned().collect());
+        }
+        generation
+    };
+    walk_and_keep(repo, generation)
+}
+
+/// `fresh` looks for untracked files now, instead of going by the last look.
+pub fn load(repo: &str, fresh: bool) -> Result<Status, String> {
+    let out = git::read(repo, &["status", "--porcelain=v2", "--branch", "--untracked-files=no", "-z"])?;
     let mut status = parse(&String::from_utf8_lossy(&out));
+    for path in untracked(repo, fresh)? {
+        // Added to the index since the last look: no longer untracked.
+        if !status.files.iter().any(|f| f.path == path && f.kind != 'D') {
+            add_untracked(&mut status, &path);
+        }
+    }
+    sort(&mut status);
     status.merging = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].iter().any(|h| git::resolve(repo, h).is_some());
 
     let mut hasher = DefaultHasher::new();
@@ -62,20 +145,26 @@ fn parse(text: &str) -> Status {
                 status.files.push(ChangedFile { path: path(9), old_path: old, kind, untracked: false });
             }
             "u" => status.files.push(ChangedFile { path: path(10), old_path: None, kind: 'U', untracked: false }),
-            "?" => {
-                // Removed from the index but still on disk: one changed file, not two.
-                if let Some(file) = status.files.iter_mut().find(|f| f.path == rest) {
-                    file.kind = 'M';
-                    file.untracked = true;
-                } else {
-                    status.files.push(ChangedFile { path: rest.to_string(), old_path: None, kind: 'A', untracked: true });
-                }
-            }
+            "?" => add_untracked(&mut status, rest),
             _ => {}
         }
     }
-    status.files.sort_by_cached_key(|f| f.path.to_lowercase());
+    sort(&mut status);
     status
+}
+
+fn add_untracked(status: &mut Status, path: &str) {
+    // Removed from the index but still on disk: one changed file, not two.
+    if let Some(file) = status.files.iter_mut().find(|f| f.path == path) {
+        file.kind = 'M';
+        file.untracked = true;
+    } else {
+        status.files.push(ChangedFile { path: path.to_string(), old_path: None, kind: 'A', untracked: true });
+    }
+}
+
+fn sort(status: &mut Status) {
+    status.files.sort_by_cached_key(|f| f.path.to_lowercase());
 }
 
 fn header(status: &mut Status, text: &str) {

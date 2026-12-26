@@ -147,7 +147,8 @@ const queries = {
   findFiles: query<FileMatch[]>("find_files"),
 }
 
-export const loadStatus = (repo: Repo) => queries.status(repo)
+/** `fresh` looks for untracked files now; otherwise the core may go by its last look, which is much faster in a large repo. */
+export const loadStatus = (repo: Repo, fresh = false) => queries.status(repo, { fresh })
 export const loadLog = (repo: Repo, limit: number) => queries.log(repo, { limit })
 export const loadBranches = (repo: Repo) => queries.branches(repo)
 export const loadCommitFiles = (repo: Repo, commit: string) => queries.commitFiles(repo, { commit })

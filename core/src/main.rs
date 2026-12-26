@@ -29,7 +29,8 @@ struct Envelope {
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Request {
     FindRepos { root: String },
-    Status { repo: String },
+    /// `fresh` looks for untracked files now; otherwise the last look may stand for a while.
+    Status { repo: String, #[serde(default)] fresh: bool },
     Log { repo: String, limit: u32 },
     Branches { repo: String },
     CommitFiles { repo: String, commit: String },
@@ -81,10 +82,28 @@ fn json(value: impl Serialize) -> Answer {
     serde_json::to_value(value).map_err(|e| e.to_string())
 }
 
+/// Whether the request only looks: anything else may change a working tree.
+fn reads(request: &Request) -> bool {
+    use Request::*;
+    matches!(
+        request,
+        FindRepos { .. } | Status { .. } | Log { .. } | Branches { .. } | CommitFiles { .. } | CommitDiff { .. } | WorkingDiff { .. } | FindFiles { .. }
+    )
+}
+
 fn answer(request: Request) -> Answer {
+    if reads(&request) {
+        return look(request);
+    }
+    let answer = look(request);
+    status::forget_untracked();
+    answer
+}
+
+fn look(request: Request) -> Answer {
     match request {
         Request::FindRepos { root } => json(repos::find(&root)?),
-        Request::Status { repo } => json(status::load(&repo)?),
+        Request::Status { repo, fresh } => json(status::load(&repo, fresh)?),
         Request::Log { repo, limit } => json(log::load(&repo, limit)?),
         Request::Branches { repo } => json(branches::load(&repo)?),
         Request::CommitFiles { repo, commit } => json(diff::commit_files(&repo, &commit)?),
